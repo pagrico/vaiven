@@ -4,7 +4,9 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.Linq;
+using System.Net;
 using System.Reflection;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -24,7 +26,6 @@ namespace Vaiven
 {
     public partial class MainWindow : Window
     {
-        const string Releases = "https://github.com/pagrico/vaiven/releases";
         const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
         static readonly string[,] Palette = // nombre, oscuro, claro
@@ -49,7 +50,7 @@ namespace Vaiven
         readonly DispatcherTimer saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         readonly List<PatternView> patternViews = new List<PatternView>();
         IntPtr handle;
-        bool quitting, hotkeyWorks;
+        bool quitting, hotkeyWorks, updating;
         int lastFrame;
 
         public MainWindow(Settings settings)
@@ -63,8 +64,7 @@ namespace Vaiven
             Map.Engine = Tide.Engine = engine;
             Map.Settings = s;
             BuildLists();
-            var v = Assembly.GetExecutingAssembly().GetName().Version;
-            Version.Content = "Versión " + v.ToString(3);
+            UpdateNote.Text = "Tienes la versión " + Updater.Current + ".";
 
             var menu = new Forms.ContextMenuStrip();
             menu.Items.Add("Abrir Vaivén", null, (o, e) => Reveal());
@@ -89,6 +89,7 @@ namespace Vaiven
             if (s.StartWithWindows) ApplyStartup(); // por si el .exe ha cambiado de carpeta
             if (s.StartRunning) engine.Start();
             ShowStatus();
+            WatchUpdates();
         }
 
         static Icon LoadIcon(string name)
@@ -307,7 +308,70 @@ namespace Vaiven
             return IntPtr.Zero;
         }
 
+        // ---------- Actualizaciones ----------
+
+        async void WatchUpdates()
+        {
+            await Task.Delay(3000);
+            Updater.CleanUp();
+            while (!quitting)
+            {
+                await Update(false);
+                await Task.Delay(TimeSpan.FromHours(24));
+            }
+        }
+
+        async void UpdateClick(object sender, RoutedEventArgs e)
+        {
+            Tabs.SelectedIndex = Tabs.Items.Count - 1; // ahí se cuenta cómo va
+            await Dispatcher.BeginInvoke(new Action(UpdateButton.BringIntoView), DispatcherPriority.Loaded);
+            await Update(true);
+        }
+
+        async Task Update(bool install)
+        {
+            if (updating) return;
+            updating = true;
+            UpdateButton.IsEnabled = UpdateBadge.IsEnabled = !install;
+            try
+            {
+                if (install) UpdateNote.Text = "Buscando la última versión…";
+                var latest = await Updater.Latest();
+                if (latest <= Updater.Current)
+                {
+                    UpdateBadge.Visibility = Visibility.Collapsed;
+                    UpdateNote.Text = "Tienes la versión " + Updater.Current + ", la más reciente.";
+                }
+                else if (!install)
+                {
+                    UpdateBadge.Content = "Actualizar a la " + latest;
+                    UpdateBadge.Visibility = Visibility.Visible;
+                    UpdateNote.Text = "Tienes la versión " + Updater.Current + " y ya está disponible la " + latest + ".";
+                }
+                else
+                {
+                    UpdateNote.Text = "Descargando la versión " + latest + ". Vaivén se volverá a abrir solo.";
+                    await Updater.Install(latest);
+                    ((App)Application.Current).RestartArgs = (IsVisible ? "" : "--bandeja ") + (engine.Running ? "--en-marcha" : "");
+                    Quit();
+                }
+            }
+            catch (Exception e) // pase lo que pase, la versión actual sigue funcionando
+            {
+                if (install)
+                    UpdateNote.Text = "No se ha podido actualizar. " + (e is WebException ? "Comprueba tu conexión y vuelve a intentarlo."
+                        : e is UnauthorizedAccessException ? "Vaivén no puede escribir en su carpeta: muévelo a otra, por ejemplo Documentos." : e.Message);
+            }
+            finally
+            {
+                updating = false;
+                UpdateButton.IsEnabled = UpdateBadge.IsEnabled = true;
+            }
+        }
+
         // ---------- Ventana ----------
+
+        public void StartMoving() { if (!engine.Running) engine.Start(); }
 
         public void Reveal()
         {
@@ -376,7 +440,7 @@ namespace Vaiven
         void PresetClick(object sender, RoutedEventArgs e) { s.Interval = int.Parse((string)((Button)sender).Tag); }
         void UseF15Click(object sender, RoutedEventArgs e) { s.ActionVk = 0x7E; }
         void RefreshAppsClick(object sender, RoutedEventArgs e) { RefreshApps(); }
-        void VersionClick(object sender, RoutedEventArgs e) { Process.Start(Releases); }
+        void NewsClick(object sender, RoutedEventArgs e) { Process.Start(Updater.Releases); }
 
         void AppPicked(object sender, SelectionChangedEventArgs e)
         {

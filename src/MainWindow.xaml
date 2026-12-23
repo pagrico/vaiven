@@ -17,6 +17,7 @@
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Height="44" Margin="-20,0,0,0">
           <Image Source="vaiven.ico" Width="20" Height="20" RenderOptions.BitmapScalingMode="HighQuality"/>
           <TextBlock Text="Vaivén" FontFamily="{StaticResource Display}" FontSize="15" Margin="9,0" VerticalAlignment="Center"/>
+          <Button x:Name="UpdateBadge" Style="{StaticResource Primary}" Height="30" FontSize="13.5" Padding="14,0" Margin="8,0,0,0" Visibility="Collapsed" Click="UpdateClick" WindowChrome.IsHitTestVisibleInChrome="True"/>
         </StackPanel>
         <StackPanel DockPanel.Dock="Top" Margin="0,18,0,0">
           <TextBlock x:Name="Big" FontFamily="{StaticResource Display}" FontSize="76" LineHeight="84" LineStackingStrategy="BlockLineHeight"/>
@@ -189,9 +190,13 @@
             <CheckBox IsChecked="{Binding CloseToTray}" Content="Seguir en la bandeja al cerrar"/>
             <CheckBox IsChecked="{Binding AlwaysOnTop}" Content="Ventana siempre visible"/>
 
-            <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
-              <Button Style="{StaticResource Secondary}" Click="ResetClick">Restablecer ajustes</Button>
-              <Button x:Name="Version" Style="{StaticResource Secondary}" Margin="10,0,0,0" Click="VersionClick" ToolTip="Abre las versiones publicadas en GitHub"/>
+            <Button Style="{StaticResource Secondary}" HorizontalAlignment="Left" Click="ResetClick">Restablecer ajustes</Button>
+
+            <TextBlock Style="{StaticResource H}" Text="Actualizaciones"/>
+            <TextBlock x:Name="UpdateNote" Style="{StaticResource Note}" Margin="0,0,0,12" AutomationProperties.LiveSetting="Polite"/>
+            <StackPanel Orientation="Horizontal">
+              <Button x:Name="UpdateButton" Style="{StaticResource Primary}" Height="40" FontSize="14.5" Click="UpdateClick">Actualizar</Button>
+              <Button Style="{StaticResource Secondary}" Margin="10,0,0,0" Click="NewsClick" ToolTip="Abre las versiones publicadas en GitHub">Ver novedades</Button>
             </StackPanel>
           </StackPanel>
         </TabItem>

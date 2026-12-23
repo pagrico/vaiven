@@ -41,6 +41,7 @@
     <Compile Include="Engine.cs" />
     <Compile Include="Visuals.cs" />
     <Compile Include="ZonePicker.cs" />
+    <Compile Include="Updater.cs" />
     <Compile Include="SelfCheck.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Resource Include="vaiven.ico" />

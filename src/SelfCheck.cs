@@ -33,6 +33,9 @@ namespace Vaiven
             var line = Paths.Line(new Point(0, 0), new Point(300, 400));
             That(Paths.Time(line, 500) >= 990 && Paths.Time(line, 500) <= 1020, "500 px a 500 px/s es 1 segundo");
 
+            That(Updater.Parse("https://github.com/pagrico/vaiven/releases/tag/v1.10.0") > new Version(1, 9, 3), "1.10.0 es posterior a 1.9.3");
+            That(Updater.Parse("https://github.com/pagrico/vaiven/releases") == null, "dirección sin versión");
+
             var s = new Settings { ScheduleOn = true, From = "09:00", To = "18:00", BreakOn = true };
             var monday = new DateTime(2026, 12, 21);
             That(s.InSchedule(monday.AddHours(9)), "lunes 9:00");
