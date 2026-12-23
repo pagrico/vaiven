@@ -16,7 +16,7 @@ jobs:
         run: .\compilar.ps1
       - name: Publicar
         if: startsWith(github.ref, 'refs/tags/v')
-        shell: powershell
+        shell: pwsh # con Windows PowerShell se rompen las tildes
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
