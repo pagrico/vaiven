@@ -77,7 +77,7 @@ namespace Vaiven
             double length = 0;
             for (int i = 1; i < points.Count; i++)
                 length += Math.Sqrt(Math.Pow(points[i].X - points[i - 1].X, 2) + Math.Pow(points[i].Y - points[i - 1].Y, 2));
-            return (int)(length * 1000 / speed);
+            return Math.Max(100, (int)(length * 1000 / speed)); // con menos, la figura no llega a dibujarse
         }
 
         public static double Ease(double t) { return t * t * (3 - 2 * t); }

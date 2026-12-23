@@ -175,7 +175,7 @@ namespace Vaiven
             foreach (CheckBox box in ScreenList.Children) box.IsChecked = s.Screens.Split('|').Contains(box.Uid);
             var path = Paths.Build(s.Pattern, new System.Drawing.Point(5000, 5000), s.Size, new Rectangle(0, 0, 10000, 10000), new Random(7));
             TimeNote.Text = !s.MoveCursor || s.Pattern == Pattern.Subtle ? "Se nota cuando el cursor viaja a la zona elegida y vuelve."
-                : "Con esta amplitud, cada recorrido dura unos " + (Paths.Time(path, s.Speed) / 1000.0).ToString("0.0", System.Globalization.CultureInfo.GetCultureInfo("es-ES")) + " segundos.";
+                : "Con esta amplitud, cada recorrido dura unos " + (Paths.Time(path, s.Speed) / 1000.0).ToString("0.0", System.Globalization.CultureInfo.GetCultureInfo("es-ES")) + " segundos. El traslado a la zona elegida va a la misma velocidad.";
             ZoneText.Text = s.ZoneW == 0 ? "Todavía no has dibujado ninguna."
                 : s.ZoneW + " × " + s.ZoneH + " píxeles, desde el punto " + s.ZoneX + ", " + s.ZoneY + ".";
         }

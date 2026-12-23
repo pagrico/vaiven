@@ -218,7 +218,7 @@ namespace Vaiven
                     if (ok && s.MoveCursor)
                     {
                         var path = Paths.Build(s.Pattern, origin, s.Size, zone, random);
-                        ok = await Glide(path, s.Pattern == Pattern.Subtle ? 100 : Paths.Time(path, s.Speed));
+                        ok = await Glide(path, Paths.Time(path, s.Speed));
                     }
                 }
                 if (ok) ok = await Act();
@@ -258,7 +258,7 @@ namespace Vaiven
             return !cancel;
         }
 
-        /// <summary>Ir a la zona o volver: a la velocidad elegida, pero sin eternizarse entre pantallas.</summary>
+        /// <summary>Ir a la zona o volver: a la velocidad elegida, o más deprisa si así tardaría más de 1,5 s.</summary>
         Task<bool> Travel(Point from, Point to)
         {
             var line = Paths.Line(from, to);

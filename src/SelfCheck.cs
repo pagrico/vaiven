@@ -32,6 +32,7 @@ namespace Vaiven
 
             var line = Paths.Line(new Point(0, 0), new Point(300, 400));
             That(Paths.Time(line, 500) >= 990 && Paths.Time(line, 500) <= 1020, "500 px a 500 px/s es 1 segundo");
+            That(Paths.Time(line, 10000) == 100, "duración mínima");
 
             That(Updater.Parse("https://github.com/pagrico/vaiven/releases/tag/v1.10.0") > new Version(1, 9, 3), "1.10.0 es posterior a 1.9.3");
             That(Updater.Parse("https://github.com/pagrico/vaiven/releases") == null, "dirección sin versión");

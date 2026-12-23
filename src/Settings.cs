@@ -50,7 +50,7 @@ namespace Vaiven
         public bool MoveCursor { get { return Get(true); } set { Set(value); } }
         public Pattern Pattern { get { return Get(Pattern.Sway); } set { Set(value); } }
         public int Size { get { return Get(120); } set { Set(Clamp(value, 10, 600)); } }
-        public int Speed { get { return Get(200); } set { Set(Clamp(value, 50, 2000)); } } // píxeles por segundo
+        public int Speed { get { return Get(200); } set { Set(Clamp(value, 50, 10000)); } } // píxeles por segundo
         public ClickKind Click { get { return Get(ClickKind.None); } set { Set(value); } }
         public bool Scroll { get { return Get(false); } set { Set(value); } }
         public int ScrollNotches { get { return Get(2); } set { Set(Clamp(value, 1, 20)); } }
