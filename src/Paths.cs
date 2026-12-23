@@ -71,6 +71,15 @@ namespace Vaiven
             return points;
         }
 
+        /// <summary>Milisegundos que lleva el recorrido a esa velocidad media, en píxeles por segundo.</summary>
+        public static int Time(List<Point> points, int speed)
+        {
+            double length = 0;
+            for (int i = 1; i < points.Count; i++)
+                length += Math.Sqrt(Math.Pow(points[i].X - points[i - 1].X, 2) + Math.Pow(points[i].Y - points[i - 1].Y, 2));
+            return (int)(length * 1000 / speed);
+        }
+
         public static double Ease(double t) { return t * t * (3 - 2 * t); }
 
         static Point Clamp(double x, double y, Rectangle z)

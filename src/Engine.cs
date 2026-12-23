@@ -214,12 +214,15 @@ namespace Vaiven
                 {
                     Rectangle zone;
                     Point origin = Origin(start, Zones, out zone);
-                    if (origin != start) ok = await Glide(Paths.Line(start, origin), 350);
+                    if (origin != start) ok = await Travel(start, origin);
                     if (ok && s.MoveCursor)
-                        ok = await Glide(Paths.Build(s.Pattern, origin, s.Size, zone, random), s.Pattern == Pattern.Subtle ? 100 : s.Duration);
+                    {
+                        var path = Paths.Build(s.Pattern, origin, s.Size, zone, random);
+                        ok = await Glide(path, s.Pattern == Pattern.Subtle ? 100 : Paths.Time(path, s.Speed));
+                    }
                 }
                 if (ok) ok = await Act();
-                if (ok && s.ReturnCursor && Native.Cursor() != start) await Glide(Paths.Line(Native.Cursor(), start), 350);
+                if (ok && s.ReturnCursor && Native.Cursor() != start) await Travel(Native.Cursor(), start);
             }
             finally
             {
@@ -255,21 +258,28 @@ namespace Vaiven
             return !cancel;
         }
 
+        /// <summary>Ir a la zona o volver: a la velocidad elegida, pero sin eternizarse entre pantallas.</summary>
+        Task<bool> Travel(Point from, Point to)
+        {
+            var line = Paths.Line(from, to);
+            return Glide(line, Math.Min(1500, Paths.Time(line, s.Speed)));
+        }
+
         async Task<bool> Glide(List<Point> points, int ms)
         {
             Path = points;
             var clock = Stopwatch.StartNew();
-            int last = -1;
+            Point? last = null;
             while (!cancel)
             {
-                double t = Math.Min(1, clock.ElapsedMilliseconds / (double)ms);
-                int i = (int)Math.Round(Paths.Ease(t) * (points.Count - 1));
-                if (i != last)
-                {
-                    if (last >= 0 && UserMoved(points[last])) { lastUser = DateTime.UtcNow; return false; }
-                    Native.MoveTo(points[i]);
-                    last = i;
-                }
+                if (last != null && UserMoved(last.Value)) { lastUser = DateTime.UtcNow; return false; }
+                double t = ms <= 0 ? 1 : Math.Min(1, clock.ElapsedMilliseconds / (double)ms);
+                // Entre dos puntos se interpola: a baja velocidad avanza píxel a píxel, sin saltos.
+                double at = Paths.Ease(t) * (points.Count - 1);
+                int i = Math.Min((int)at, points.Count - 2);
+                Point a = points[i], b = points[i + 1];
+                var p = new Point((int)Math.Round(a.X + (b.X - a.X) * (at - i)), (int)Math.Round(a.Y + (b.Y - a.Y) * (at - i)));
+                if (p != last) { Native.MoveTo(p); last = p; }
                 if (t >= 1) return true;
                 await Task.Delay(10);
             }

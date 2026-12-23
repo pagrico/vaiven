@@ -30,6 +30,9 @@ namespace Vaiven
                         if (p != Pattern.Natural) That(path.Last() == start, p + " no vuelve al inicio");
                     }
 
+            var line = Paths.Line(new Point(0, 0), new Point(300, 400));
+            That(Paths.Time(line, 500) >= 990 && Paths.Time(line, 500) <= 1020, "500 px a 500 px/s es 1 segundo");
+
             var s = new Settings { ScheduleOn = true, From = "09:00", To = "18:00", BreakOn = true };
             var monday = new DateTime(2026, 12, 21);
             That(s.InSchedule(monday.AddHours(9)), "lunes 9:00");

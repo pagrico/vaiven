@@ -26,7 +26,7 @@ namespace Vaiven
         public object ConvertBack(object value, Type target, object parameter, CultureInfo culture)
         {
             if (!true.Equals(value)) return Binding.DoNothing;
-            return target.IsEnum ? Enum.Parse(target, (string)parameter) : parameter;
+            return target.IsEnum ? Enum.Parse(target, (string)parameter) : System.Convert.ChangeType(parameter, target);
         }
     }
 
@@ -185,11 +185,11 @@ namespace Vaiven
         {
             var center = new Point(ActualWidth / 2, ActualHeight / 2);
             var brush = Brush(Active ? "Accent" : "Muted");
-            double t = Active && SystemParameters.ClientAreaAnimation ? Clock % 2.4 / 2.4 : 0;
+            bool moving = Active && SystemParameters.ClientAreaAnimation;
             if (Pattern == Pattern.Subtle)
             {
                 dc.DrawEllipse(null, new Pen(brush, 1.5), center, 13, 13);
-                dc.DrawEllipse(brush, null, new Point(center.X + (t > 0.5 ? 1.5 : 0), center.Y), 4, 4);
+                dc.DrawEllipse(brush, null, new Point(center.X + (moving && Clock % 2 > 1 ? 1.5 : 0), center.Y), 4, 4);
                 return;
             }
             var raw = Paths.Build(Pattern, new PixelPoint(5000, 5000), 1000, new PixelRect(0, 0, 10000, 10000), new Random(7));
@@ -197,7 +197,11 @@ namespace Vaiven
             double k = Math.Min((ActualWidth - 16) / Math.Max(1, x1 - x0), (ActualHeight - 10) / Math.Max(1, y1 - y0));
             var points = raw.Select(p => new Point(center.X + (p.X - (x0 + x1) / 2) * k, center.Y + (p.Y - (y0 + y1) / 2) * k)).ToList();
             Trace(dc, Round(brush, 2), points);
-            if (Active) dc.DrawEllipse(Brush("Accent"), new Pen(Brush("Raised"), 2), points[(int)(Paths.Ease(t) * (points.Count - 1))], 6, 6);
+            if (!Active) return;
+            // La boya tarda lo mismo que tardará el cursor.
+            var s = (Settings)DataContext;
+            double seconds = Paths.Time(raw, s.Speed) / 1000.0 * s.Size / 1000, t = moving ? Clock % seconds / seconds : 0;
+            dc.DrawEllipse(Brush("Accent"), new Pen(Brush("Raised"), 2), points[(int)(Paths.Ease(t) * (points.Count - 1))], 6, 6);
         }
     }
 

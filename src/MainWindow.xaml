@@ -95,8 +95,16 @@
                 <StackPanel.Style><Style TargetType="StackPanel"><Style.Triggers><DataTrigger Binding="{Binding Pattern}" Value="Subtle"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></StackPanel.Style>
                 <DockPanel><TextBlock DockPanel.Dock="Right" Text="{Binding Size, StringFormat={}{0} px}" Foreground="{DynamicResource Muted}"/><TextBlock Text="Amplitud"/></DockPanel>
                 <Slider Minimum="10" Maximum="600" SmallChange="5" LargeChange="50" Value="{Binding Size}" Margin="0,4,0,14" AutomationProperties.Name="Amplitud en píxeles"/>
-                <DockPanel><TextBlock DockPanel.Dock="Right" Text="{Binding Duration, StringFormat={}{0:N0} ms}" Foreground="{DynamicResource Muted}"/><TextBlock Text="Duración del recorrido"/></DockPanel>
-                <Slider Minimum="200" Maximum="5000" SmallChange="50" LargeChange="500" TickFrequency="50" IsSnapToTickEnabled="True" Value="{Binding Duration}" Margin="0,4,0,0" AutomationProperties.Name="Duración en milisegundos"/>
+                <TextBlock Style="{StaticResource H}" Text="Velocidad"/>
+                <UniformGrid Rows="1" Margin="0,0,-6,14">
+                  <RadioButton GroupName="speed" Style="{StaticResource Chip}" Content="Lenta" IsChecked="{Binding Speed, Converter={StaticResource Is}, ConverterParameter=100}"/>
+                  <RadioButton GroupName="speed" Style="{StaticResource Chip}" Content="Normal" IsChecked="{Binding Speed, Converter={StaticResource Is}, ConverterParameter=200}"/>
+                  <RadioButton GroupName="speed" Style="{StaticResource Chip}" Content="Rápida" IsChecked="{Binding Speed, Converter={StaticResource Is}, ConverterParameter=600}"/>
+                  <RadioButton GroupName="speed" Style="{StaticResource Chip}" Content="Muy rápida" IsChecked="{Binding Speed, Converter={StaticResource Is}, ConverterParameter=1500}"/>
+                </UniformGrid>
+                <DockPanel><TextBlock DockPanel.Dock="Right" Text="{Binding Speed, StringFormat={}{0:N0} píxeles por segundo}" Foreground="{DynamicResource Muted}"/><TextBlock Text="A medida"/></DockPanel>
+                <Slider Minimum="50" Maximum="2000" SmallChange="10" LargeChange="100" TickFrequency="10" IsSnapToTickEnabled="True" Value="{Binding Speed}" Margin="0,4,0,6" AutomationProperties.Name="Velocidad en píxeles por segundo"/>
+                <TextBlock x:Name="TimeNote" Style="{StaticResource Note}"/>
               </StackPanel>
             </StackPanel>
 
