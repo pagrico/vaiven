@@ -14,5 +14,7 @@ Invoke-Git add -A
 git diff --cached --quiet
 if ($LASTEXITCODE) { Invoke-Git commit -m "Versión $Version" }
 Invoke-Git tag "v$Version"
-Invoke-Git push --atomic origin HEAD "v$Version"
+# En dos envíos: si la etiqueta viaja con la rama, GitHub puede no lanzar la publicación.
+Invoke-Git push origin HEAD
+Invoke-Git push origin "v$Version"
 Write-Host "Subida la $Version. En un par de minutos estará en https://github.com/pagrico/vaiven/releases"
