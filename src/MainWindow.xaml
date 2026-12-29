@@ -42,7 +42,7 @@
       <DockPanel x:Name="Header" DockPanel.Dock="Top" Margin="32,0,32,20">
         <Button x:Name="ResetButton" DockPanel.Dock="Right" Style="{StaticResource Link}" VerticalAlignment="Center" Click="ResetClick" ToolTip="Devuelve esta sección a sus valores iniciales">Restablecer sección</Button>
         <StackPanel>
-          <TextBlock x:Name="PageTitle" FontFamily="{StaticResource Display}" FontSize="30" AutomationProperties.HeadingLevel="Level1"/>
+          <TextBlock x:Name="PageTitle" FontFamily="{StaticResource Display}" FontSize="30"/>
           <TextBlock x:Name="PageNote" Foreground="{DynamicResource Muted}" Margin="0,4,0,0" TextWrapping="Wrap"/>
         </StackPanel>
       </DockPanel>
