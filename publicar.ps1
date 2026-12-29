@@ -1,4 +1,4 @@
-﻿# Publica una versión:  .\publicar.ps1 1.1.0
+﻿# Publica una versión:  .\publicar.ps1 2.0.1  (antes, escribe sus novedades en NOVEDADES.md)
 param([Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot

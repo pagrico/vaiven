@@ -1,0 +1,72 @@
+<UserControl x:Class="Vaiven.ProgramPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:v="clr-namespace:Vaiven">
+  <StackPanel>
+    <Border Style="{StaticResource Card}">
+      <StackPanel>
+        <TextBlock Style="{StaticResource H}" Text="Cada cuánto"/>
+        <UniformGrid Rows="1" Margin="0,0,-6,16">
+          <RadioButton GroupName="kind" Style="{StaticResource Chip}" Content="Siempre igual" IsChecked="{Binding IntervalKind, Converter={StaticResource Is}, ConverterParameter=Fixed}"/>
+          <RadioButton GroupName="kind" Style="{StaticResource Chip}" Content="Entre dos tiempos" IsChecked="{Binding IntervalKind, Converter={StaticResource Is}, ConverterParameter=Range}"/>
+          <RadioButton GroupName="kind" Style="{StaticResource Chip}" Content="Con un margen" IsChecked="{Binding IntervalKind, Converter={StaticResource Is}, ConverterParameter=Margin}"/>
+        </UniformGrid>
+        <WrapPanel Margin="0,0,0,6">
+          <TextBox Style="{StaticResource Clock}" Text="{Binding Interval, Converter={StaticResource Time}}" Margin="0,0,0,8" AutomationProperties.Name="Intervalo"/>
+          <StackPanel Orientation="Horizontal" Margin="0,0,0,8" Visibility="{Binding IntervalKind, Converter={StaticResource Is}, ConverterParameter=Range}">
+            <TextBlock Text="y" VerticalAlignment="Center" Margin="12,0"/><TextBox Style="{StaticResource Clock}" Text="{Binding IntervalMax, Converter={StaticResource Time}}" AutomationProperties.Name="Intervalo máximo"/></StackPanel>
+          <StackPanel Orientation="Horizontal" Margin="0,0,0,8" Visibility="{Binding IntervalKind, Converter={StaticResource Is}, ConverterParameter=Margin}">
+            <TextBlock Text="±" VerticalAlignment="Center" Margin="12,0" FontSize="17"/><TextBox Style="{StaticResource Clock}" Text="{Binding IntervalMargin, Converter={StaticResource Time}}" AutomationProperties.Name="Margen"/></StackPanel>
+          <WrapPanel x:Name="Presets" Margin="16,0,0,0"/>
+        </WrapPanel>
+        <TextBlock x:Name="RangeNote" Style="{StaticResource Note}" Margin="0,0,0,14"/>
+      </StackPanel>
+    </Border>
+
+    <Border Style="{StaticResource Card}">
+      <StackPanel>
+        <CheckBox IsChecked="{Binding ScheduleOn}" Content="Trabajar solo en un horario" Tag="Fuera de estas horas espera y vuelve sola."/>
+        <StackPanel Visibility="{Binding ScheduleOn, Converter={StaticResource Is}, ConverterParameter=True}">
+          <v:WeekView x:Name="Calendar" Margin="0,4,0,0" AutomationProperties.Name="Calendario semanal"/>
+          <DockPanel Margin="0,10,0,16">
+            <TextBlock x:Name="TotalText" DockPanel.Dock="Right" Foreground="{DynamicResource Muted}" FontSize="12.5"/>
+            <TextBlock Style="{StaticResource Note}" Text="Arrastra sobre un día para añadir un periodo. La línea vertical es la hora actual."/>
+          </DockPanel>
+          <Border Background="{DynamicResource Panel}" CornerRadius="10" Padding="16,14" Margin="0,0,0,14">
+            <StackPanel>
+              <UniformGrid x:Name="DayList" Rows="1" Margin="0,0,-6,14"/>
+              <StackPanel x:Name="Periods"/>
+              <TextBlock x:Name="EmptyDay" Foreground="{DynamicResource Muted}" Margin="0,2,0,12" Text="Este día no trabaja."/>
+              <WrapPanel Margin="-10,0,0,0">
+                <Button Style="{StaticResource Link}" Click="AddPeriod">Añadir periodo</Button>
+                <Button x:Name="CopyButton" Style="{StaticResource Link}" Click="CopyDay">Copiar a otros días…</Button>
+                <Button x:Name="ClearButton" Style="{StaticResource Link}" Click="ClearDay">Vaciar el día</Button>
+              </WrapPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </StackPanel>
+    </Border>
+
+    <Expander Header="Descansos" Tag="Trabaja un rato, descansa y vuelve a empezar sola.">
+      <StackPanel>
+        <CheckBox IsChecked="{Binding RestOn}" Content="Descansar cada cierto tiempo"/>
+        <WrapPanel Margin="0,0,0,14" Visibility="{Binding RestOn, Converter={StaticResource Is}, ConverterParameter=True}">
+          <TextBlock Text="Trabaja" VerticalAlignment="Center" Margin="0,0,12,0"/><TextBox Style="{StaticResource Clock}" Text="{Binding WorkSeconds, Converter={StaticResource Time}}" AutomationProperties.Name="Tiempo de trabajo"/>
+          <TextBlock Text="y descansa" VerticalAlignment="Center" Margin="12,0"/><TextBox Style="{StaticResource Clock}" Text="{Binding RestSeconds, Converter={StaticResource Time}}" AutomationProperties.Name="Tiempo de descanso"/>
+        </WrapPanel>
+      </StackPanel>
+    </Expander>
+
+    <Expander Header="Límites" Tag="Cuándo debe parar del todo.">
+      <StackPanel>
+        <CheckBox IsChecked="{Binding StopAfterOn}" Content="Al cabo de un tiempo"/>
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,16" Visibility="{Binding StopAfterOn, Converter={StaticResource Is}, ConverterParameter=True}">
+          <TextBox Style="{StaticResource Clock}" Text="{Binding StopAfter, Converter={StaticResource Time}}" AutomationProperties.Name="Tiempo hasta parar"/><TextBlock Text="desde que empieza" VerticalAlignment="Center" Margin="12,0"/></StackPanel>
+        <CheckBox IsChecked="{Binding StopMovesOn}" Content="Tras un número de movimientos"/>
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,16" Visibility="{Binding StopMovesOn, Converter={StaticResource Is}, ConverterParameter=True}">
+          <TextBox Text="{Binding StopMoves}" AutomationProperties.Name="Movimientos hasta parar"/><TextBlock Text="movimientos" VerticalAlignment="Center" Margin="12,0"/></StackPanel>
+        <CheckBox IsChecked="{Binding StopAtOn}" Content="A una hora concreta"/>
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,16" Visibility="{Binding StopAtOn, Converter={StaticResource Is}, ConverterParameter=True}">
+          <TextBox Text="{Binding StopAt}" AutomationProperties.Name="Hora a la que para" ToolTip="Por ejemplo, 18:30"/><TextBlock Text="la primera vez que llegue esa hora" VerticalAlignment="Center" Margin="12,0"/></StackPanel>
+      </StackPanel>
+    </Expander>
+  </StackPanel>
+</UserControl>

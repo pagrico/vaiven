@@ -1,0 +1,104 @@
+<UserControl x:Class="Vaiven.AdvancedPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:v="clr-namespace:Vaiven">
+  <TabControl x:Name="Tabs">
+    <TabItem Header="Perfiles">
+      <StackPanel>
+        <DockPanel Margin="0,0,0,14">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <Button Style="{StaticResource Secondary}" Click="ImportClick">Importar…</Button>
+            <Button Style="{StaticResource Primary}" Height="40" FontSize="14.5" Padding="18,0" Margin="10,0,0,0" Click="NewClick">Nuevo perfil</Button>
+          </StackPanel>
+          <TextBlock Style="{StaticResource Note}" FontSize="14" VerticalAlignment="Center" Margin="0,0,20,0" Text="Cada perfil guarda su ubicación, movimiento, programación y comportamiento."/>
+        </DockPanel>
+        <StackPanel x:Name="ProfileList"/>
+        <Border Style="{StaticResource Card}">
+          <StackPanel>
+            <TextBlock Text="Al abrir Vaivén" Margin="0,0,0,8"/>
+            <UniformGrid Rows="1" Margin="0,0,-6,12">
+              <RadioButton x:Name="UseLast" GroupName="first" Style="{StaticResource Chip}" Content="Usar el último perfil" Checked="LastClick"/>
+              <RadioButton x:Name="UseDefault" GroupName="first" Style="{StaticResource Chip}" Checked="DefaultClick"/>
+            </UniformGrid>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </TabItem>
+
+    <TabItem Header="Actividad">
+      <StackPanel>
+        <UniformGrid x:Name="Totals" Columns="3" Margin="0,0,-12,8"/>
+        <Border Style="{StaticResource Card}" Padding="22,20">
+          <StackPanel>
+            <DockPanel Margin="0,0,0,8">
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <RadioButton x:Name="ByTime" GroupName="bars" Style="{StaticResource Chip}" Padding="14,7" Content="Tiempo" IsChecked="True" Checked="BarsChanged"/>
+                <RadioButton x:Name="ByMoves" GroupName="bars" Style="{StaticResource Chip}" Padding="14,7" Margin="0" Content="Movimientos" Checked="BarsChanged"/>
+              </StackPanel>
+              <TextBlock x:Name="BarsTitle" Style="{StaticResource H}" Margin="0" VerticalAlignment="Center"/>
+            </DockPanel>
+            <v:DayBars x:Name="Bars" Height="170" AutomationProperties.Name="Actividad de los últimos 14 días"/>
+          </StackPanel>
+        </Border>
+        <Border Style="{StaticResource Card}">
+          <StackPanel>
+            <DockPanel Margin="0,0,0,12">
+              <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Click="ClearHistory">Limpiar</Button>
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <RadioButton GroupName="days" Style="{StaticResource Chip}" Padding="14,7" Content="Hoy" Tag="1" Checked="DaysChanged"/>
+                <RadioButton x:Name="WeekFilter" GroupName="days" Style="{StaticResource Chip}" Padding="14,7" Content="7 días" Tag="7" Checked="DaysChanged"/>
+                <RadioButton GroupName="days" Style="{StaticResource Chip}" Padding="14,7" Content="30 días" Tag="30" Checked="DaysChanged"/>
+                <RadioButton GroupName="days" Style="{StaticResource Chip}" Padding="14,7" Content="Todo" Tag="36500" Checked="DaysChanged"/>
+              </StackPanel>
+              <TextBlock Style="{StaticResource H}" Margin="0" VerticalAlignment="Center" Text="Historial"/>
+            </DockPanel>
+            <TextBlock x:Name="NoHistory" Foreground="{DynamicResource Muted}" Margin="0,8,0,20" TextWrapping="Wrap"/>
+            <ListBox x:Name="HistoryList" MaxHeight="360" Background="Transparent" BorderThickness="0" Margin="-10,0,-10,12" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Historial"
+                     VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.IsVirtualizingWhenGrouping="True">
+              <ListBox.GroupStyle><GroupStyle><GroupStyle.HeaderTemplate><DataTemplate><TextBlock Text="{Binding Name}" Style="{StaticResource Note}" Margin="12,10,0,4"/></DataTemplate></GroupStyle.HeaderTemplate></GroupStyle></ListBox.GroupStyle>
+              <ListBox.ItemTemplate><DataTemplate><DockPanel>
+                <TextBlock Text="{Binding Hour}" Width="72" Foreground="{DynamicResource Muted}"/><TextBlock Text="{Binding Kind}" Width="104"/><TextBlock Text="{Binding Text}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
+              </DockPanel></DataTemplate></ListBox.ItemTemplate>
+            </ListBox>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </TabItem>
+
+    <TabItem Header="Diagnóstico">
+      <StackPanel>
+        <DockPanel Margin="0,0,0,14">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <Button Style="{StaticResource Secondary}" Click="RunChecks">Comprobar otra vez</Button>
+            <Button Style="{StaticResource Secondary}" Margin="10,0,0,0" Click="ExportReport" ToolTip="Un archivo de texto sin datos personales">Guardar informe…</Button>
+          </StackPanel>
+          <TextBlock x:Name="CheckSummary" FontSize="17" FontFamily="{StaticResource Display}" VerticalAlignment="Center"/>
+        </DockPanel>
+        <Border Style="{StaticResource Card}" Padding="22,10">
+          <ItemsControl x:Name="CheckList" Focusable="False">
+            <ItemsControl.ItemTemplate><DataTemplate>
+              <DockPanel Margin="0,9">
+                <TextBlock x:Name="Mark" Text="&#xE73E;" FontFamily="{StaticResource Icons}" Foreground="{DynamicResource Good}" FontSize="15" Width="32" Margin="0,2,0,0" AutomationProperties.Name="Bien"/>
+                <TextBlock Text="{Binding Name}" Width="190" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+              </DockPanel>
+              <DataTemplate.Triggers><DataTrigger Binding="{Binding Ok}" Value="False"><Setter TargetName="Mark" Property="Text" Value="&#xE7BA;"/><Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource Warn}"/><Setter TargetName="Mark" Property="AutomationProperties.Name" Value="Revisar"/></DataTrigger></DataTemplate.Triggers>
+            </DataTemplate></ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Border>
+      </StackPanel>
+    </TabItem>
+
+    <TabItem Header="Restaurar">
+      <StackPanel>
+        <Border Style="{StaticResource Card}" Padding="22,18"><DockPanel>
+          <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Click="ResetProfile">Restaurar perfil</Button>
+          <StackPanel Margin="0,0,20,0"><TextBlock x:Name="ResetProfileText"/><TextBlock Style="{StaticResource Note}" Margin="0,3,0,0" Text="Ubicación, movimiento, programación y comportamiento. Los demás perfiles no cambian."/></StackPanel></DockPanel></Border>
+        <Border Style="{StaticResource Card}" Padding="22,18"><DockPanel>
+          <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Click="ResetAll">Restaurar todo</Button>
+          <StackPanel Margin="0,0,20,0"><TextBlock Text="Empezar de cero"/><TextBlock Style="{StaticResource Note}" Margin="0,3,0,0" Text="Borra perfiles, recorridos propios, estadísticas y ajustes. El historial se borra aparte, en Actividad."/></StackPanel></DockPanel></Border>
+        <Border Style="{StaticResource Card}" Padding="22,18"><DockPanel>
+          <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Click="WelcomeClick">Abrir</Button>
+          <StackPanel Margin="0,0,20,0"><TextBlock Text="Asistente de bienvenida"/><TextBlock Style="{StaticResource Note}" Margin="0,3,0,0" Text="Repasa lo básico paso a paso, con tus ajustes actuales."/></StackPanel></DockPanel></Border>
+        <TextBlock Style="{StaticResource Note}" Margin="4,0" Text="Para una sola sección, usa «Restablecer sección», arriba a la derecha de cada una."/>
+      </StackPanel>
+    </TabItem>
+  </TabControl>
+</UserControl>

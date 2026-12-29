@@ -2,377 +2,390 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Drawing;
+using System.Globalization;
 using System.Linq;
-using System.Net;
 using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
+using System.Windows.Media.Animation;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 using Microsoft.Win32;
-using Brush = System.Windows.Media.Brush;
-using Color = System.Windows.Media.Color;
-using ColorConverter = System.Windows.Media.ColorConverter;
 using Forms = System.Windows.Forms;
 
 namespace Vaiven
 {
+    /// <summary>El armazón: navegación, bandeja, atajos y avisos. Cada sección es una página aparte.</summary>
     public partial class MainWindow : Window
     {
-        const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        class Section
+        {
+            public string Name, Icon, Note;
+            public Func<UserControl> Create;
+            public UserControl Page;
+            public string[] Reset; // propiedades que devuelve a su valor inicial
+            public Bag Bag;
+            public RadioButton Button;
+        }
 
-        static readonly string[,] Palette = // nombre, oscuro, claro
-        {
-            { "Stage", "#0B161A", "#DCE7E4" }, { "Panel", "#13242A", "#F5F9F8" }, { "Raised", "#1B3037", "#FFFFFF" },
-            { "Line", "#2B464E", "#C5D3D0" }, { "Text", "#EAF2EF", "#10262C" }, { "Muted", "#93ADB2", "#4C666C" },
-        };
-        static readonly string[,] AccentColors =
-        {
-            { "Boya", "#FF7A3D" }, { "Faro", "#F5B82E" }, { "Alga", "#4FC586" }, { "Laguna", "#38B6D8" }, { "Coral", "#F77F9B" },
-        };
-        static readonly string[,] PatternNames =
-        {
-            { "Subtle", "Sutil" }, { "Sway", "Vaivén" }, { "Circle", "Círculo" }, { "Infinity", "Infinito" }, { "Square", "Cuadrado" }, { "Natural", "Libre" },
-        };
+        public static MainWindow Shell { get; private set; }
+        public readonly Engine Engine = new Engine(Store.Live);
+        /// <summary>Nombre de cada atajo configurado y si Windows lo ha aceptado.</summary>
+        public readonly Dictionary<string, bool> Hotkeys = new Dictionary<string, bool>();
+        public event Action HotkeysChanged;
+        public readonly UpdateState Updates;
 
-        readonly Settings s;
-        readonly Engine engine;
-        readonly Forms.NotifyIcon tray;
-        readonly Icon iconOn = LoadIcon("vaiven.ico"), iconOff = LoadIcon("reposo.ico");
-        readonly Forms.ToolStripItem trayToggle;
-        readonly DispatcherTimer saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
-        readonly List<PatternView> patternViews = new List<PatternView>();
+        readonly List<Section> sections;
+        readonly Tray tray;
+        readonly DispatcherTimer saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
+        readonly DispatcherTimer statsTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(5) };
+        Section current;
         IntPtr handle;
-        bool quitting, hotkeyWorks, updating;
-        int lastFrame;
+        bool quitting;
+        string saveProblem;
+        TaskCompletionSource<bool> asking;
 
-        public MainWindow(Settings settings)
+        public MainWindow()
         {
-            s = settings;
-            engine = new Engine(s);
-            ApplyTheme();
-            DataContext = s;
+            Shell = this;
+            Theme.Apply(Store.Prefs);
+            DataContext = Store.Live;
             InitializeComponent();
-            Height = Math.Min(Height, SystemParameters.WorkArea.Height);
-            Map.Engine = Tide.Engine = engine;
-            Map.Settings = s;
-            BuildLists();
-            UpdateNote.Text = "Tienes la versión " + Updater.Current + ".";
+            sections = new List<Section>
+            {
+                new Section { Name = "Inicio", Icon = "\uE80F", Create = () => new HomePage() },
+                new Section { Name = "Ubicación", Icon = "\uE707", Note = "En qué parte del escritorio se mueve el ratón.", Create = () => new LocationPage(), Bag = Store.Live,
+                    Reset = new[] { "Place", "AroundCursor", "AroundSize", "Screens", "Zones", "Order", "AppKey", "OnlyForeground", "OnlyUncovered", "StopWithApp", "ReturnCursor", "EdgeMargin", "AvoidTaskbar" } },
+                new Section { Name = "Movimiento", Icon = "\uE7C2", Note = "Qué recorrido hace, a qué tamaño y a qué velocidad.", Create = () => new MotionPage(), Bag = Store.Live,
+                    Reset = new[] { "MoveCursor", "Pattern", "PathId", "Size", "Speed", "Accel", "AccelIn", "AccelOut", "PauseStart", "PauseMiddle", "PauseEnd", "PauseCount", "PauseMs",
+                        "Click", "ClickCount", "ClickGap", "ClickFirst", "Scroll", "ScrollHorizontal", "ScrollKind", "ScrollNotches", "PressKey", "ActionKey" } },
+                new Section { Name = "Programación", Icon = "\uE787", Note = "Cada cuánto se mueve, en qué horario y cuándo termina.", Create = () => new ProgramPage(), Bag = Store.Live,
+                    Reset = new[] { "IntervalKind", "Interval", "IntervalMax", "IntervalMargin", "ScheduleOn", "Week", "RestOn", "WorkSeconds", "RestSeconds", "StopAfterOn", "StopAfter", "StopMovesOn", "StopMoves", "StopAtOn", "StopAt" } },
+                new Section { Name = "Comportamiento", Icon = "\uE9E9", Note = "Cómo convive contigo y con Windows.", Create = () => new BehaviorPage(), Bag = Store.Live,
+                    Reset = new[] { "YieldToUser", "YieldSeconds", "YieldMove", "YieldClicks", "YieldKeys", "PauseFullscreen", "PauseWithApps", "PauseApps", "PauseAppsFront", "StopOnLock", "Awake", "SkipOnBattery", "SkipOnSaver",
+                        "StartWithWindows", "StartKind", "StartRunning", "AlwaysOnTop", "MinimizeToTray", "CloseToTray", "ConfirmExit", "RememberWindow" } },
+                new Section { Name = "Apariencia", Icon = "\uE790", Note = "Los cambios se ven al momento en toda la ventana.", Create = () => new LookPage(), Bag = Store.Prefs,
+                    Reset = new[] { "Theme", "Tone", "Accent", "Scale", "Animations", "ShowExtras" } },
+                new Section { Name = "Avanzado", Icon = "\uEC7A", Note = "Perfiles, actividad y herramientas para resolver problemas.", Create = () => new AdvancedPage() },
+                new Section { Name = "Ajustes", Icon = "\uE713", Note = "Atajos de teclado, actualizaciones y privacidad.", Create = () => new SettingsPage(), Bag = Store.Prefs,
+                    Reset = new[] { "KeyToggle", "KeyPause", "KeyTry", "KeyOpen", "KeyProfile", "CheckUpdates", "AutoUpdate", "KeepHistory" } },
+            };
+            foreach (var section in sections)
+            {
+                var target = section;
+                section.Button = new RadioButton { Style = (Style)FindResource("Nav"), Content = section.Name, Tag = section.Icon };
+                section.Button.Checked += (o, e) => Open(target);
+                (section.Name == "Ajustes" ? NavBottom : Nav).Children.Add(section.Button);
+            }
+            Updates = new UpdateState(this);
+            VersionLink.Content = "Versión " + Updater.Current;
 
-            var menu = new Forms.ContextMenuStrip();
-            menu.Items.Add("Abrir Vaivén", null, (o, e) => Reveal());
-            trayToggle = menu.Items.Add("Empezar", null, (o, e) => engine.Toggle());
-            menu.Items.Add("Salir", null, (o, e) => Quit());
-            tray = new Forms.NotifyIcon { Icon = iconOff, Text = "Vaivén", ContextMenuStrip = menu, Visible = true };
-            tray.MouseClick += (o, e) => { if (e.Button == Forms.MouseButtons.Left) Reveal(); };
+            tray = new Tray(Engine, Reveal, () => Quit(true));
+            Engine.Changed += ShowStatus;
+            Store.Live.PropertyChanged += (o, e) => SaveSoon();
+            Store.Prefs.PropertyChanged += PrefChanged;
+            Store.ProfileChanged += () => { SaveSoon(); ShowStatus(); };
+            saveTimer.Tick += (o, e) => Save();
+            statsTimer.Tick += (o, e) => { if (Engine.Running) Save(); };
+            statsTimer.Start();
+            SystemEvents.UserPreferenceChanged += (o, e) => Dispatcher.BeginInvoke(new Action(() => Theme.Apply(Store.Prefs)));
+            SystemEvents.SessionEnding += (o, e) => { Engine.Stop("Windows se está cerrando."); Store.Save(); };
+            IsVisibleChanged += (o, e) => Watch();
+            StateChanged += OnStateChanged;
+            SizeChanged += (o, e) => Adapt();
+            EventManager.RegisterClassHandler(typeof(TextBox), LostKeyboardFocusEvent, new KeyboardFocusChangedEventHandler(ShowRealValue));
+            PreviewKeyDown += Keys;
 
-            engine.Changed += ShowStatus;
-            s.PropertyChanged += SettingChanged;
-            saveTimer.Tick += (o, e) => { saveTimer.Stop(); s.Save(); };
-            CompositionTarget.Rendering += Frame;
-            SystemEvents.UserPreferenceChanged += (o, e) => Dispatcher.BeginInvoke(new Action(ApplyTheme));
-            SystemEvents.DisplaySettingsChanged += (o, e) => Dispatcher.BeginInvoke(new Action(BuildScreens));
-            SystemEvents.SessionEnding += (o, e) => s.Save();
-            PreviewKeyDown += CommitOnEnter;
-
-            // El identificador existe aunque la ventana arranque oculta: el atajo global lo necesita.
+            // El identificador existe aunque la ventana arranque oculta: los atajos globales lo necesitan.
             handle = new WindowInteropHelper(this).EnsureHandle();
             HwndSource.FromHwnd(handle).AddHook(Hook);
-            RegisterHotkey();
-            if (s.StartWithWindows) ApplyStartup(); // por si el .exe ha cambiado de carpeta
-            if (s.StartRunning) engine.Start();
+            RegisterHotkeys();
+            ApplyScale();
+            Locate();
+            if (Store.Prefs.StartWithWindows) ApplyStartup(); // por si el .exe ha cambiado de carpeta
+            sections[0].Button.IsChecked = true;
+            if (Store.Prefs.StartRunning) Engine.Start();
             ShowStatus();
-            WatchUpdates();
+            Updates.Watch();
+            if (Store.Problem != null) { History.Add("Error", Store.Problem); Loaded += (o, e) => Toast(Store.Problem); }
+            if (!Store.Prefs.Welcomed) Welcome();
         }
 
-        static Icon LoadIcon(string name)
+        // ---------- Navegación ----------
+
+        public void Go(string name) { sections.First(x => x.Name == name).Button.IsChecked = true; }
+
+        void Open(Section section)
         {
-            using (var stream = Application.GetResourceStream(new Uri("pack://application:,,,/" + name)).Stream)
-                return new Icon(stream, Forms.SystemInformation.SmallIconSize);
+            current = section;
+            if (section.Page == null) section.Page = section.Create();
+            bool home = section.Name == "Inicio";
+            Header.Visibility = Bar.Visibility = home ? Visibility.Collapsed : Visibility.Visible;
+            PageTitle.Text = section.Name;
+            PageNote.Text = section.Note;
+            ResetButton.Visibility = section.Reset == null ? Visibility.Collapsed : Visibility.Visible;
+            Host.Content = section.Page;
+            Scroll.ScrollToTop();
+            ShowStatus();
+            if (!Frames.Animated) return;
+            var move = new TranslateTransform();
+            Host.RenderTransform = move;
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            Host.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(170)));
+            // Al acabar se quita todo: con una transformación puesta, WPF dibuja el texto menos nítido.
+            var slide = new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease };
+            slide.Completed += (o, e) => { if (Host.RenderTransform != move) return; Host.RenderTransform = null; Host.BeginAnimation(OpacityProperty, null); };
+            move.BeginAnimation(TranslateTransform.YProperty, slide);
         }
 
-        // ---------- Listas ----------
-
-        void BuildLists()
+        async void ResetClick(object sender, RoutedEventArgs e)
         {
-            for (int i = 0; i < PatternNames.GetLength(0); i++)
-            {
-                string key = PatternNames[i, 0], name = PatternNames[i, 1];
-                var view = new PatternView { Pattern = (Pattern)Enum.Parse(typeof(Pattern), key), Height = 58 };
-                var label = new TextBlock { Text = name, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) };
-                var radio = Option("pattern", name, "Pattern", key);
-                radio.Content = new StackPanel { Children = { view, label } };
-                view.SetBinding(PatternView.ActiveProperty, new Binding("IsChecked") { Source = radio });
-                patternViews.Add(view);
-                Patterns.Children.Add(radio);
-            }
-            for (int i = 0; i < AccentColors.GetLength(0); i++)
-            {
-                var radio = Option("accent", AccentColors[i, 0], "Accent", AccentColors[i, 0]);
-                radio.Style = (Style)FindResource("Chip");
-                radio.ToolTip = AccentColors[i, 0];
-                radio.Content = new System.Windows.Shapes.Ellipse { Width = 22, Height = 22, Fill = Parse(AccentColors[i, 1]) };
-                Accents.Children.Add(radio);
-            }
-            foreach (var d in new[] { 1, 2, 3, 4, 5, 6, 0 })
-            {
-                int bit = 1 << d;
-                string name = System.Globalization.CultureInfo.GetCultureInfo("es-ES").DateTimeFormat.GetDayName((DayOfWeek)d);
-                var box = new CheckBox { Style = (Style)FindResource("Day"), Content = name.Substring(0, 2), Tag = bit };
-                AutomationProperties.SetName(box, name);
-                OnToggle(box, on => { if (on != ((s.Days & bit) != 0)) s.Days ^= bit; });
-                DayList.Children.Add(box);
-            }
-            BuildScreens();
-            SyncLists();
-            RefreshApps();
+            if (!await Ask("¿Restablecer " + current.Name + "?", "Esta sección volverá a sus valores iniciales. El resto no cambia.", "Restablecer")) return;
+            current.Bag.Reset(current.Reset);
+            if (current.Name == "Comportamiento") Store.Prefs.Reset(current.Reset); // mezcla ajustes del perfil y de la aplicación
+            History.Add("Ajustes", "Sección " + current.Name + " restablecida.");
+            Toast(current.Name + " ha vuelto a sus valores iniciales.");
         }
 
-        RadioButton Option(string group, string name, string property, string value)
+        void VersionClick(object sender, RoutedEventArgs e)
         {
-            var radio = new RadioButton { GroupName = group };
-            AutomationProperties.SetName(radio, name);
-            radio.SetBinding(RadioButton.IsCheckedProperty, new Binding(property) { Converter = new Is(), ConverterParameter = value });
-            return radio;
+            Go("Ajustes");
+            Dispatcher.BeginInvoke(new Action(((SettingsPage)current.Page).ShowUpdates), DispatcherPriority.Loaded);
         }
 
-        void BuildScreens()
+        /// <summary>Con poco ancho, la barra lateral se queda en iconos.</summary>
+        void Adapt()
         {
-            ScreenList.Children.Clear();
-            var screens = Forms.Screen.AllScreens;
-            for (int i = 0; i < screens.Length; i++)
-            {
-                string device = screens[i].DeviceName;
-                var box = new CheckBox
-                {
-                    Content = "Pantalla " + (i + 1) + (screens[i].Primary ? " (principal)" : ""),
-                    Tag = screens[i].Bounds.Width + " × " + screens[i].Bounds.Height,
-                    Uid = device
-                };
-                OnToggle(box, on => { if (on != s.Screens.Split('|').Contains(device)) s.Screens = DesktopMap.Flip(s.Screens, device); });
-                ScreenList.Children.Add(box);
-            }
-            SyncLists();
+            bool wide = ActualWidth * 100 / Store.Prefs.Scale >= 1000;
+            Side.Tag = wide ? "wide" : "narrow";
+            Side.Width = wide ? 222 : 74;
+            Brand.Visibility = SideText.Visibility = VersionLink.Visibility = wide ? Visibility.Visible : Visibility.Collapsed;
+            MaxButton.Content = WindowState == WindowState.Maximized ? "\uE923" : "\uE922";
+            var home = sections[0].Page;
+            if (home != null) home.MinHeight = Math.Max(0, Scroll.ActualHeight - 20);
         }
 
-        /// <summary>Click no salta con los lectores de pantalla; Checked y Unchecked, siempre.</summary>
-        static void OnToggle(CheckBox box, Action<bool> action)
+        void ApplyScale()
         {
-            box.Checked += (o, e) => action(true);
-            box.Unchecked += (o, e) => action(false);
-        }
-
-        void SyncLists()
-        {
-            foreach (CheckBox box in DayList.Children) box.IsChecked = (s.Days & (int)box.Tag) != 0;
-            foreach (CheckBox box in ScreenList.Children) box.IsChecked = s.Screens.Split('|').Contains(box.Uid);
-            var path = Paths.Build(s.Pattern, new System.Drawing.Point(5000, 5000), s.Size, new Rectangle(0, 0, 10000, 10000), new Random(7));
-            TimeNote.Text = !s.MoveCursor || s.Pattern == Pattern.Subtle ? "Se nota cuando el cursor viaja a la zona elegida y vuelve."
-                : "Con esta amplitud, cada recorrido dura unos " + (Paths.Time(path, s.Speed) / 1000.0).ToString("0.0", System.Globalization.CultureInfo.GetCultureInfo("es-ES")) + " segundos. El traslado a la zona elegida va a la misma velocidad.";
-            ZoneText.Text = s.ZoneW == 0 ? "Todavía no has dibujado ninguna."
-                : s.ZoneW + " × " + s.ZoneH + " píxeles, desde el punto " + s.ZoneX + ", " + s.ZoneY + ".";
-        }
-
-        public class AppItem
-        {
-            public string Key { get; set; }
-            public string Name { get; set; }
-            public string Title { get; set; }
-            public ImageSource Icon { get; set; }
-        }
-
-        void RefreshApps()
-        {
-            var items = Native.Windows().GroupBy(w => w.Key).Select(g => g.First()).Select(w =>
-            {
-                var path = Native.ExePath(w.Pid);
-                string name = w.Key.Split('|').Last();
-                if (path != null && !w.Key.Contains("|"))
-                {
-                    var description = FileVersionInfo.GetVersionInfo(path).FileDescription;
-                    if (!string.IsNullOrWhiteSpace(description)) name = description;
-                }
-                return new AppItem { Key = w.Key, Name = name, Title = w.Title, Icon = AppIcon(path) };
-            }).OrderBy(x => x.Name).ToList();
-            if (s.AppKey != "" && items.All(x => x.Key != s.AppKey)) // la elegida sigue en la lista aunque esté cerrada
-                items.Insert(0, new AppItem { Key = s.AppKey, Name = s.AppKey.Split('|').Last(), Title = "Ahora mismo está cerrada" });
-            Apps.ItemsSource = items;
-        }
-
-        static ImageSource AppIcon(string path)
-        {
-            if (path == null) return null;
-            try
-            {
-                using (var icon = System.Drawing.Icon.ExtractAssociatedIcon(path))
-                    return Imaging.CreateBitmapSourceFromHIcon(icon.Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
-            }
-            catch (Exception) { return null; } // sin icono la lista sigue sirviendo
+            double k = Store.Prefs.Scale / 100.0;
+            Root.LayoutTransform = k == 1 ? null : new ScaleTransform(k, k);
+            Adapt();
         }
 
         // ---------- Estado ----------
 
         void ShowStatus()
         {
-            string shortcut = KeyBox.Name_(s.HotkeyMods, s.HotkeyVk), big, small;
-            if (engine.Moving) { big = "Moviendo"; small = "Toca el ratón y te lo devuelvo al instante."; }
-            else if (!engine.Running) { big = "Listo"; small = engine.Blocked ?? (hotkeyWorks ? "Pulsa Empezar o usa " + shortcut + " desde cualquier programa." : "Pulsa Empezar cuando quieras."); }
-            else if (engine.Blocked != null) { big = "En espera"; small = engine.Blocked; }
-            else
-            {
-                int seconds = (int)Math.Ceiling(engine.Remaining.TotalSeconds);
-                big = seconds >= 3600 ? TimeSpan.FromSeconds(seconds).ToString(@"h\:mm\:ss") : TimeSpan.FromSeconds(seconds).ToString(@"m\:ss");
-                small = engine.UserActive ? "Estás usando el equipo. Espero a que pares." : "para el próximo movimiento";
-            }
-            Big.Text = big;
-            if (Small.Text != small) Small.Text = small;
-            Go.Content = engine.Running ? "Parar" : "Empezar";
-            trayToggle.Text = engine.Running ? "Parar" : "Empezar";
-            var icon = engine.Running ? iconOn : iconOff;
-            if (tray.Icon != icon) tray.Icon = icon;
-            string tip = engine.Running ? "Vaivén: en marcha" : "Vaivén: parado";
-            if (tray.Text != tip) tray.Text = tip;
+            var state = Engine.State;
+            var brush = (Brush)FindResource(Theme.Of(state));
+            string name = Theme.Name(state);
+            SideDot.Fill = BarDot.Fill = brush;
+            string side = state == State.Running && Engine.Next != null ? Texts.Countdown(Seconds) : name;
+            if (SideText.Text != side) SideText.Text = side;
+            tray.Show(Engine);
+            if (current == null || Bar.Visibility != Visibility.Visible) return;
+            BarTitle.Text = name;
+            BarNote.Text = Detail();
+            BarGo.Content = GoText;
+            BarTry.Visibility = Engine.Running ? Visibility.Collapsed : Visibility.Visible;
+            BarTry.IsEnabled = !Engine.Moving;
         }
 
-        void Frame(object sender, EventArgs e)
+        public int Seconds { get { return (int)Math.Ceiling(Engine.Remaining.TotalSeconds); } }
+
+        /// <summary>El botón principal siempre dice lo que va a hacer.</summary>
+        public string GoText { get { return Engine.Paused ? "Reanudar" : Engine.Running ? "Parar" : "Empezar"; } }
+
+        public string Detail()
         {
-            if (!IsVisible || WindowState == WindowState.Minimized || unchecked(Environment.TickCount - lastFrame) < 30) return;
-            lastFrame = Environment.TickCount;
-            Tide.InvalidateVisual();
-            Map.InvalidateVisual();
-            foreach (var view in patternViews) if (view.Active && view.IsVisible) view.InvalidateVisual();
+            switch (Engine.State)
+            {
+                case State.Running: return "Próximo movimiento en " + Texts.Long(Seconds) + ".";
+                case State.Moving: return "Toca el ratón y te lo devuelve al instante.";
+                case State.Ready:
+                    bool works;
+                    if (Engine.Reason != null) return Engine.Reason;
+                    return Hotkeys.TryGetValue("Empezar o parar", out works) && works ? "Pulsa Empezar o usa " + KeyBox.Name_(Store.Prefs.KeyToggle) + " desde cualquier programa." : "Pulsa Empezar cuando quieras.";
+                default: return Engine.Reason ?? "";
+            }
         }
 
-        void SettingChanged(object sender, PropertyChangedEventArgs e)
+        public void GoClick(object sender, RoutedEventArgs e) { if (Engine.Paused) Engine.Resume(); else Engine.Toggle(); }
+
+        public async void TryClick(object sender, RoutedEventArgs e) { await Engine.RunCycle(); }
+
+        void Watch()
+        {
+            bool seen = IsVisible && WindowState != WindowState.Minimized;
+            Engine.Watched = seen;
+            Frames.Paused = !seen;
+        }
+
+        // ---------- Avisos ----------
+
+        public void Toast(string text)
+        {
+            ToastText.Text = text;
+            var show = new DoubleAnimationUsingKeyFrames();
+            double seconds = 2 + text.Length / 25.0;
+            show.KeyFrames.Add(new LinearDoubleKeyFrame(1, TimeSpan.FromMilliseconds(130)));
+            show.KeyFrames.Add(new LinearDoubleKeyFrame(1, TimeSpan.FromSeconds(seconds)));
+            show.KeyFrames.Add(new LinearDoubleKeyFrame(0, TimeSpan.FromSeconds(seconds + 0.3)));
+            ToastBox.BeginAnimation(OpacityProperty, show);
+        }
+
+        public Task<bool> Ask(string title, string text, string yes, string no = "Cancelar")
+        {
+            if (asking != null) asking.TrySetResult(false);
+            asking = new TaskCompletionSource<bool>();
+            AskTitle.Text = title;
+            AskText.Text = text;
+            AskYes.Content = yes;
+            AskNo.Content = no;
+            AskBox.Visibility = Overlay.Visibility = Visibility.Visible;
+            Dispatcher.BeginInvoke(new Action(() => AskYes.Focus()), DispatcherPriority.Loaded);
+            return asking.Task;
+        }
+
+        void Answer(bool yes)
+        {
+            AskBox.Visibility = Visibility.Collapsed;
+            if (WelcomeHost.Content == null) Overlay.Visibility = Visibility.Collapsed;
+            var task = asking;
+            asking = null;
+            if (task != null) task.TrySetResult(yes);
+        }
+
+        void AskYesClick(object sender, RoutedEventArgs e) { Answer(true); }
+        void AskNoClick(object sender, RoutedEventArgs e) { Answer(false); }
+
+        public void Welcome()
+        {
+            AskBox.Visibility = Visibility.Collapsed;
+            WelcomeHost.Content = new WelcomePage();
+            Overlay.Visibility = Visibility.Visible;
+        }
+
+        public void EndWelcome()
+        {
+            Store.Prefs.Welcomed = true;
+            WelcomeHost.Content = null;
+            Overlay.Visibility = Visibility.Collapsed;
+        }
+
+        /// <summary>Un menú con el aspecto de la aplicación, bajo el botón.</summary>
+        public static ContextMenu Menu(FrameworkElement under)
+        {
+            return new ContextMenu { PlacementTarget = under, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        }
+
+        public static void AddItem(ContextMenu menu, string text, Action action, bool isChecked = false)
+        {
+            var item = new MenuItem { Header = text, IsChecked = isChecked };
+            item.Click += (o, e) => action();
+            menu.Items.Add(item);
+        }
+
+        // ---------- Guardar y aplicar ----------
+
+        public void SaveSoon() { saveTimer.Stop(); saveTimer.Start(); }
+
+        public void Save()
         {
             saveTimer.Stop();
-            saveTimer.Start();
+            string problem = Store.Save();
+            if (problem != null && problem != saveProblem) { History.Add("Error", "No se han podido guardar los ajustes. " + problem); Toast("No se han podido guardar los ajustes. " + problem); }
+            saveProblem = problem;
+        }
+
+        void PrefChanged(object sender, PropertyChangedEventArgs e)
+        {
+            SaveSoon();
             switch (e.PropertyName)
             {
-                case "Theme": case "Accent": ApplyTheme(); break;
-                case "Place": if (s.Place == Place.App) RefreshApps(); break;
+                case "Theme": case "Accent": case "Tone": Theme.Apply(Store.Prefs); ShowStatus(); break;
+                case "Scale": ApplyScale(); break;
                 case "StartWithWindows": ApplyStartup(); break;
-                case "HotkeyVk": case "HotkeyMods": RegisterHotkey(); break;
+                case "KeyToggle": case "KeyPause": case "KeyTry": case "KeyOpen": case "KeyProfile": RegisterHotkeys(); break;
             }
-            SyncLists();
-        }
-
-        void ApplyTheme()
-        {
-            bool light = s.Theme == ThemeKind.Light;
-            if (s.Theme == ThemeKind.System)
-                light = !0.Equals(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1));
-            var resources = Application.Current.Resources;
-            for (int i = 0; i < Palette.GetLength(0); i++) resources[Palette[i, 0]] = Parse(Palette[i, light ? 2 : 1]);
-            string accent = AccentColors[0, 1];
-            for (int i = 0; i < AccentColors.GetLength(0); i++) if (AccentColors[i, 0] == s.Accent) accent = AccentColors[i, 1];
-            resources["Accent"] = Parse(accent);
-            resources["OnAccent"] = Parse("#14100C");
-        }
-
-        static Brush Parse(string color)
-        {
-            var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color));
-            b.Freeze();
-            return b;
         }
 
         void ApplyStartup()
         {
+            if (Store.Isolated) return;
             try
             {
-                using (var key = Registry.CurrentUser.CreateSubKey(RunKey))
-                    if (s.StartWithWindows) key.SetValue("Vaiven", "\"" + Assembly.GetExecutingAssembly().Location + "\" --bandeja");
+                using (var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
+                    if (Store.Prefs.StartWithWindows) key.SetValue("Vaiven", "\"" + Assembly.GetExecutingAssembly().Location + "\" --inicio");
                     else key.DeleteValue("Vaiven", false);
             }
-            catch (UnauthorizedAccessException) { s.StartWithWindows = false; }
+            catch (UnauthorizedAccessException) { Store.Prefs.StartWithWindows = false; Toast("Windows no deja cambiar los programas de inicio."); }
         }
 
-        void RegisterHotkey()
+        void RegisterHotkeys()
         {
             if (handle == IntPtr.Zero) return;
-            Native.UnregisterHotKey(handle, 1);
-            hotkeyWorks = Native.RegisterHotKey(handle, 1, (uint)s.HotkeyMods | 0x4000, (uint)s.HotkeyVk);
-            HotkeyNote.Text = hotkeyWorks ? "Funciona desde cualquier programa." : "Otro programa ya usa este atajo. Elige uno distinto.";
+            var p = Store.Prefs;
+            var keys = new[] { p.KeyToggle, p.KeyPause, p.KeyTry, p.KeyOpen, p.KeyProfile };
+            var names = new[] { "Empezar o parar", "Pausar o reanudar", "Probar una vez", "Abrir la ventana", "Cambiar de perfil" };
+            Hotkeys.Clear();
+            for (int i = 0; i < keys.Length; i++) Native.UnregisterHotKey(handle, i + 1);
+            for (int i = 0; i < keys.Length; i++)
+                if (keys[i] != 0) Hotkeys[names[i]] = Native.RegisterHotKey(handle, i + 1, (uint)(keys[i] >> 8) | 0x4000, (uint)(keys[i] & 0xFF));
+            if (HotkeysChanged != null) HotkeysChanged();
         }
 
         IntPtr Hook(IntPtr h, int message, IntPtr w, IntPtr l, ref bool handled)
         {
-            if (message == 0x0312) { engine.Toggle(); handled = true; }
+            if (message == 0x020E) TestPad.Horizontal((short)(w.ToInt64() >> 16)); // WPF no avisa de la rueda horizontal
+            if (message != 0x0312) return IntPtr.Zero;
+            handled = true;
+            switch (w.ToInt32())
+            {
+                case 1: Engine.Toggle(); break;
+                case 2: if (Engine.Paused) Engine.Resume(); else Engine.Pause(null); break;
+                case 3: TryClick(null, null); break;
+                case 4: Reveal(); break;
+                case 5: Store.Next(); tray.Tell("Perfil " + Store.Active.Name, Texts.How(Store.Live) + ", " + Texts.Every(Store.Live).ToLower(Texts.Spanish) + "."); break;
+            }
             return IntPtr.Zero;
-        }
-
-        // ---------- Actualizaciones ----------
-
-        async void WatchUpdates()
-        {
-            await Task.Delay(3000);
-            Updater.CleanUp();
-            while (!quitting)
-            {
-                await Update(false);
-                await Task.Delay(TimeSpan.FromHours(24));
-            }
-        }
-
-        async void UpdateClick(object sender, RoutedEventArgs e)
-        {
-            Tabs.SelectedIndex = Tabs.Items.Count - 1; // ahí se cuenta cómo va
-            await Dispatcher.BeginInvoke(new Action(UpdateButton.BringIntoView), DispatcherPriority.Loaded);
-            await Update(true);
-        }
-
-        async Task Update(bool install)
-        {
-            if (updating) return;
-            updating = true;
-            UpdateButton.IsEnabled = UpdateBadge.IsEnabled = !install;
-            try
-            {
-                if (install) UpdateNote.Text = "Buscando la última versión…";
-                var latest = await Updater.Latest();
-                if (latest <= Updater.Current)
-                {
-                    UpdateBadge.Visibility = Visibility.Collapsed;
-                    UpdateNote.Text = "Tienes la versión " + Updater.Current + ", la más reciente.";
-                }
-                else if (!install)
-                {
-                    UpdateBadge.Content = "Actualizar a la " + latest;
-                    UpdateBadge.Visibility = Visibility.Visible;
-                    UpdateNote.Text = "Tienes la versión " + Updater.Current + " y ya está disponible la " + latest + ".";
-                }
-                else
-                {
-                    UpdateNote.Text = "Descargando la versión " + latest + ". Vaivén se volverá a abrir solo.";
-                    await Updater.Install(latest);
-                    ((App)Application.Current).RestartArgs = (IsVisible ? "" : "--bandeja ") + (engine.Running ? "--en-marcha" : "");
-                    Quit();
-                }
-            }
-            catch (Exception e) // pase lo que pase, la versión actual sigue funcionando
-            {
-                if (install)
-                    UpdateNote.Text = "No se ha podido actualizar. " + (e is WebException ? "Comprueba tu conexión y vuelve a intentarlo."
-                        : e is UnauthorizedAccessException ? "Vaivén no puede escribir en su carpeta: muévelo a otra, por ejemplo Documentos." : e.Message);
-            }
-            finally
-            {
-                updating = false;
-                UpdateButton.IsEnabled = UpdateBadge.IsEnabled = true;
-            }
         }
 
         // ---------- Ventana ----------
 
-        public void StartMoving() { if (!engine.Running) engine.Start(); }
+        /// <summary>Donde se quedó, si esa pantalla sigue conectada; si no, en el centro.</summary>
+        void Locate()
+        {
+            double w, h, x, y;
+            var v = Store.Prefs.Window.Split(';');
+            var number = CultureInfo.InvariantCulture;
+            if (Store.Prefs.RememberWindow && v.Length == 5 && double.TryParse(v[0], NumberStyles.Float, number, out x) && double.TryParse(v[1], NumberStyles.Float, number, out y)
+                && double.TryParse(v[2], NumberStyles.Float, number, out w) && double.TryParse(v[3], NumberStyles.Float, number, out h)
+                && x + w > SystemParameters.VirtualScreenLeft + 80 && x < SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth - 80
+                && y >= SystemParameters.VirtualScreenTop - 10 && y < SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight - 80)
+            {
+                Left = x; Top = y; Width = Math.Max(MinWidth, w); Height = Math.Max(MinHeight, h);
+                if (v[4] == "1") WindowState = WindowState.Maximized;
+                return;
+            }
+            var area = SystemParameters.WorkArea;
+            Width = Math.Min(Width, area.Width);
+            Height = Math.Min(Height, area.Height);
+            Left = area.Left + (area.Width - Width) / 2;
+            Top = area.Top + (area.Height - Height) / 2;
+        }
+
+        void Remember()
+        {
+            var r = RestoreBounds;
+            if (Store.Prefs.RememberWindow && !r.IsEmpty)
+                Store.Prefs.Window = string.Format(CultureInfo.InvariantCulture, "{0:0};{1:0};{2:0};{3:0};{4}", r.X, r.Y, r.Width, r.Height, WindowState == WindowState.Maximized ? 1 : 0);
+        }
 
         public void Reveal()
         {
@@ -381,20 +394,40 @@ namespace Vaiven
             Activate();
         }
 
-        void Quit() { quitting = true; Close(); }
+        void OnStateChanged(object sender, EventArgs e)
+        {
+            if (WindowState == WindowState.Minimized && Store.Prefs.MinimizeToTray) HideToTray();
+            Watch();
+            Adapt();
+        }
+
+        void HideToTray()
+        {
+            Hide();
+            if (Store.Prefs.TrayHintShown) return;
+            Store.Prefs.TrayHintShown = true;
+            tray.Tell("Vaivén sigue aquí", "Ábrelo o ciérralo del todo desde este icono, junto al reloj.");
+        }
+
+        public async void Quit(bool ask)
+        {
+            if (ask && Store.Prefs.ConfirmExit)
+            {
+                Reveal();
+                if (!await Ask("¿Salir de Vaivén?", Engine.Running ? "Dejará de mover el ratón." : "Podrás abrirlo de nuevo cuando quieras.", "Salir")) return;
+            }
+            quitting = true;
+            Close();
+        }
 
         protected override void OnClosing(CancelEventArgs e)
         {
             CommitFocused(); // un número recién escrito también cuenta
-            if (s.CloseToTray && !quitting)
+            Remember();
+            if (!quitting)
             {
                 e.Cancel = true;
-                Hide();
-                if (!s.TrayHintShown)
-                {
-                    s.TrayHintShown = true;
-                    tray.ShowBalloonTip(4000, "Vaivén sigue aquí", "Ábrelo o ciérralo del todo desde este icono, junto al reloj.", Forms.ToolTipIcon.None);
-                }
+                if (Store.Prefs.CloseToTray) HideToTray(); else Dispatcher.BeginInvoke(new Action(() => Quit(true)));
             }
             base.OnClosing(e);
         }
@@ -402,26 +435,46 @@ namespace Vaiven
         protected override void OnClosed(EventArgs e)
         {
             base.OnClosed(e);
-            engine.Stop();
-            s.Save();
-            Native.UnregisterHotKey(handle, 1);
+            Engine.Stop("Vaivén se ha cerrado.");
+            Store.Save();
+            for (int i = 1; i <= 5; i++) Native.UnregisterHotKey(handle, i);
             tray.Dispose();
             Application.Current.Shutdown();
         }
 
-        static void CommitFocused()
+        static System.Windows.Data.BindingExpression Bound(object box)
         {
-            var box = Keyboard.FocusedElement as TextBox;
-            var binding = box == null || box is KeyBox ? null : box.GetBindingExpression(TextBox.TextProperty);
-            if (binding == null) return;
-            binding.UpdateSource();
-            binding.UpdateTarget(); // si lo escrito no valía, vuelve el valor anterior
+            var text = box as TextBox;
+            return text == null || text is KeyBox ? null : text.GetBindingExpression(TextBox.TextProperty);
         }
 
-        static void CommitOnEnter(object sender, KeyEventArgs e)
+        static void CommitFocused()
         {
+            var binding = Bound(Keyboard.FocusedElement);
+            if (binding == null) return;
+            binding.UpdateSource();
+            binding.UpdateTarget();
+        }
+
+        /// <summary>Si lo escrito no valía o se ha ajustado a los límites, la casilla enseña el valor que de verdad se usa.</summary>
+        static void ShowRealValue(object sender, KeyboardFocusChangedEventArgs e)
+        {
+            var binding = Bound(sender);
+            if (binding != null) binding.UpdateTarget();
+        }
+
+        void Keys(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape && AskBox.IsVisible && asking != null) { Answer(false); e.Handled = true; return; }
+            // Ctrl + 1…8 va a cada sección.
+            if (Keyboard.Modifiers == ModifierKeys.Control && e.Key >= Key.D1 && e.Key < Key.D1 + sections.Count && !Overlay.IsVisible && !(Keyboard.FocusedElement is KeyBox))
+            {
+                sections[e.Key - Key.D1].Button.IsChecked = true;
+                e.Handled = true;
+                return;
+            }
             var box = Keyboard.FocusedElement as TextBox;
-            if (box == null || box is KeyBox) return;
+            if (Bound(box) == null) return;
             int n;
             if (e.Key == Key.Enter) { CommitFocused(); box.SelectAll(); }
             else if ((e.Key == Key.Up || e.Key == Key.Down) && int.TryParse(box.Text, out n))
@@ -432,37 +485,14 @@ namespace Vaiven
             }
         }
 
-        // ---------- Botones ----------
-
-        void GoClick(object sender, RoutedEventArgs e) { engine.Toggle(); }
-        async void TryClick(object sender, RoutedEventArgs e) { await engine.RunCycle(); }
         void MinimizeClick(object sender, RoutedEventArgs e) { WindowState = WindowState.Minimized; }
+        void MaximizeClick(object sender, RoutedEventArgs e) { WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized; }
         void CloseClick(object sender, RoutedEventArgs e) { Close(); }
-        void PresetClick(object sender, RoutedEventArgs e) { s.Interval = int.Parse((string)((Button)sender).Tag); }
-        void UseF15Click(object sender, RoutedEventArgs e) { s.ActionVk = 0x7E; }
-        void RefreshAppsClick(object sender, RoutedEventArgs e) { RefreshApps(); }
-        void NewsClick(object sender, RoutedEventArgs e) { Process.Start(Updater.Releases); }
 
-        void AppPicked(object sender, SelectionChangedEventArgs e)
+        public void ShowBadge(string text)
         {
-            var item = Apps.SelectedItem as AppItem;
-            if (item != null) s.AppKey = item.Key;
-        }
-
-        void ResetClick(object sender, RoutedEventArgs e)
-        {
-            if (MessageBox.Show(this, "Se perderán todos tus ajustes actuales.", "Restablecer ajustes", MessageBoxButton.OKCancel) == MessageBoxResult.OK) s.Reset();
-        }
-
-        void DrawZoneClick(object sender, RoutedEventArgs e)
-        {
-            Hide();
-            var picker = new ZonePicker((Brush)FindResource("Accent"));
-            if (picker.ShowDialog() == true)
-            {
-                s.ZoneX = picker.Zone.X; s.ZoneY = picker.Zone.Y; s.ZoneW = picker.Zone.Width; s.ZoneH = picker.Zone.Height;
-            }
-            Reveal();
+            UpdateBadge.Content = text;
+            UpdateBadge.Visibility = text == null ? Visibility.Collapsed : Visibility.Visible;
         }
     }
 }

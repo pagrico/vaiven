@@ -1,0 +1,139 @@
+<UserControl x:Class="Vaiven.MotionPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:v="clr-namespace:Vaiven">
+  <UserControl.Resources><v:WheelText x:Key="WheelText"/></UserControl.Resources>
+  <StackPanel>
+    <Border Style="{StaticResource Card}">
+      <StackPanel>
+        <CheckBox IsChecked="{Binding MoveCursor}" Content="Mover el cursor automáticamente" Tag="Si lo apagas, el recorrido elegido se conserva."/>
+        <UniformGrid x:Name="Patterns" Columns="5" Margin="0,2,-8,6" Visibility="{Binding MoveCursor, Converter={StaticResource Is}, ConverterParameter=True}"/>
+      </StackPanel>
+    </Border>
+
+    <Border x:Name="EditorCard" Style="{StaticResource Card}">
+      <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="290"/></Grid.ColumnDefinitions>
+        <StackPanel Margin="0,0,24,12">
+          <TextBlock Style="{StaticResource H}" Text="Tu recorrido"/>
+          <v:PathEditor x:Name="Editor" AutomationProperties.Name="Lienzo del recorrido"/>
+          <TextBlock Style="{StaticResource Note}" Margin="2,9,0,0" Text="Clic para añadir un punto, arrastra para moverlo y clic derecho o Supr para borrarlo. Empieza en el punto de borde claro."/>
+        </StackPanel>
+        <StackPanel Grid.Column="1">
+          <TextBlock Style="{StaticResource H}" Text="Guardados"/>
+          <ListBox x:Name="PathList" MaxHeight="136" Background="Transparent" BorderThickness="0" Margin="-10,0,-4,8" SelectionChanged="PathPicked" DisplayMemberPath="Name" AutomationProperties.Name="Recorridos guardados"/>
+          <TextBlock Text="Nombre" Margin="0,0,0,5"/>
+          <TextBox x:Name="PathName" Width="Auto" TextAlignment="Left" MaxLength="40" FontSize="14" LostKeyboardFocus="NameDone" AutomationProperties.Name="Nombre del recorrido"/>
+          <DockPanel Margin="0,14,0,0"><TextBlock x:Name="CurveText" DockPanel.Dock="Right" Foreground="{DynamicResource Muted}"/><TextBlock Text="Curvas"/></DockPanel>
+          <Slider x:Name="Curve" Minimum="0" Maximum="100" LargeChange="10" ValueChanged="CurveChanged" Margin="0,2,0,8" AutomationProperties.Name="Curvas del recorrido"/>
+          <CheckBox x:Name="Closed" Content="Volver al punto de inicio" Checked="ClosedChanged" Unchecked="ClosedChanged"/>
+          <WrapPanel Margin="-10,-6,0,0">
+            <Button Style="{StaticResource Link}" Click="NewPath">Nuevo</Button>
+            <Button Style="{StaticResource Link}" Click="CopyPath">Duplicar</Button>
+            <Button Style="{StaticResource Link}" Click="RestorePath" ToolTip="Vuelve a como estaba al crearlo">Restaurar</Button>
+            <Button Style="{StaticResource Link}" Click="DeletePath">Eliminar</Button>
+            <Button Style="{StaticResource Link}" Click="DefaultPaths" ToolTip="Añade otra vez Estrella, Montañas y Ola">Recuperar los de fábrica</Button>
+          </WrapPanel>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition Width="1.35*"/></Grid.ColumnDefinitions>
+      <Border Style="{StaticResource Card}">
+        <StackPanel IsEnabled="{Binding Pattern, Converter={StaticResource Is}, ConverterParameter=!Subtle}">
+          <TextBlock Style="{StaticResource H}" Text="Amplitud" ToolTip="Tamaño del recorrido de punta a punta"/>
+          <StackPanel Orientation="Horizontal"><TextBox Text="{Binding Size}" AutomationProperties.Name="Amplitud en píxeles, de 10 a 600"/><TextBlock Text="píxeles" VerticalAlignment="Center" Margin="12,0"/></StackPanel>
+          <Slider Minimum="10" Maximum="600" SmallChange="5" LargeChange="50" Value="{Binding Size}" Margin="0,14,0,4" AutomationProperties.Name="Amplitud"/>
+          <TextBlock x:Name="SizeNote" Style="{StaticResource Note}" Margin="0,0,0,12"/>
+        </StackPanel>
+      </Border>
+      <Border Grid.Column="2" Style="{StaticResource Card}">
+        <StackPanel>
+          <TextBlock Style="{StaticResource H}" Text="Velocidad"/>
+          <UniformGrid Columns="3" Margin="0,0,-6,4">
+            <RadioButton GroupName="speed" Style="{StaticResource Chip}" Margin="0,0,6,6" Content="Lenta" IsChecked="{Binding Speed, Converter={StaticResource Is}, ConverterParameter=100}"/>
+            <RadioButton GroupName="speed" Style="{StaticResource Chip}" Margin="0,0,6,6" Content="Normal" IsChecked="{Binding Speed, Converter={StaticResource Is}, ConverterParameter=200}"/>
+            <RadioButton GroupName="speed" Style="{StaticResource Chip}" Margin="0,0,6,6" Content="Rápida" IsChecked="{Binding Speed, Converter={StaticResource Is}, ConverterParameter=600}"/>
+            <RadioButton GroupName="speed" Style="{StaticResource Chip}" Margin="0,0,6,6" Content="Muy rápida" IsChecked="{Binding Speed, Converter={StaticResource Is}, ConverterParameter=1500}"/>
+            <RadioButton GroupName="speed" Style="{StaticResource Chip}" Margin="0,0,6,6" Content="Turbo" IsChecked="{Binding Speed, Converter={StaticResource Is}, ConverterParameter=4000}"/>
+            <RadioButton GroupName="speed" Style="{StaticResource Chip}" Margin="0,0,6,6" Content="Al instante" IsChecked="{Binding Speed, Converter={StaticResource Is}, ConverterParameter=10000}"/>
+          </UniformGrid>
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Right" Text="px por segundo" VerticalAlignment="Center" Margin="10,0,0,0"/>
+            <TextBox DockPanel.Dock="Right" Text="{Binding Speed}" AutomationProperties.Name="Velocidad en píxeles por segundo, de 50 a 10000"/>
+            <Slider Minimum="0" Maximum="100" SmallChange="2" LargeChange="10" Value="{Binding Speed, Converter={StaticResource SpeedScale}}" VerticalAlignment="Center" Margin="0,0,16,0" AutomationProperties.Name="Velocidad a medida"/>
+          </DockPanel>
+          <TextBlock x:Name="TimeNote" Style="{StaticResource Note}" Margin="0,10,0,12"/>
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <Expander Header="Aceleración y pausas" Tag="Cómo arranca, cómo frena y dónde se detiene.">
+      <StackPanel>
+        <UniformGrid Rows="1" Margin="0,0,-6,14">
+          <RadioButton GroupName="accel" Style="{StaticResource Chip}" Content="Suave" ToolTip="Arranca y frena poco a poco" IsChecked="{Binding Accel, Converter={StaticResource Is}, ConverterParameter=Smooth}"/>
+          <RadioButton GroupName="accel" Style="{StaticResource Chip}" Content="Constante" ToolTip="La misma velocidad de principio a fin" IsChecked="{Binding Accel, Converter={StaticResource Is}, ConverterParameter=Constant}"/>
+          <RadioButton GroupName="accel" Style="{StaticResource Chip}" Content="Progresiva" ToolTip="Va cada vez más deprisa" IsChecked="{Binding Accel, Converter={StaticResource Is}, ConverterParameter=Progressive}"/>
+          <RadioButton GroupName="accel" Style="{StaticResource Chip}" Content="A medida" IsChecked="{Binding Accel, Converter={StaticResource Is}, ConverterParameter=Custom}"/>
+        </UniformGrid>
+        <Grid Margin="0,0,0,10" Visibility="{Binding Accel, Converter={StaticResource Is}, ConverterParameter=Custom}">
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="28"/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <StackPanel><DockPanel><TextBlock DockPanel.Dock="Right" Text="{Binding AccelIn, StringFormat={}{0} % del tiempo}" Foreground="{DynamicResource Muted}"/><TextBlock Text="Acelerar"/></DockPanel>
+            <Slider Minimum="0" Maximum="100" LargeChange="10" Value="{Binding AccelIn}" AutomationProperties.Name="Parte del tiempo acelerando"/></StackPanel>
+          <StackPanel Grid.Column="2"><DockPanel><TextBlock DockPanel.Dock="Right" Text="{Binding AccelOut, StringFormat={}{0} % del tiempo}" Foreground="{DynamicResource Muted}"/><TextBlock Text="Frenar"/></DockPanel>
+            <Slider Minimum="0" Maximum="100" LargeChange="10" Value="{Binding AccelOut}" AutomationProperties.Name="Parte del tiempo frenando"/></StackPanel>
+        </Grid>
+        <Border Height="1" Background="{DynamicResource Line}" Margin="0,2,0,16"/>
+        <CheckBox IsChecked="{Binding PauseStart}" Content="Pausa antes de empezar"/>
+        <CheckBox IsChecked="{Binding PauseMiddle}" Content="Pausas a mitad del recorrido"/>
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,16" Visibility="{Binding PauseMiddle, Converter={StaticResource Is}, ConverterParameter=True}">
+          <TextBox Text="{Binding PauseCount}" AutomationProperties.Name="Número de pausas, de 1 a 10"/><TextBlock Text="paradas repartidas por igual" VerticalAlignment="Center" Margin="12,0"/></StackPanel>
+        <CheckBox IsChecked="{Binding PauseEnd}" Content="Pausa al terminar"/>
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,14"><TextBox Text="{Binding PauseMs}" AutomationProperties.Name="Duración de cada pausa en milisegundos"/><TextBlock Text="milisegundos cada pausa" VerticalAlignment="Center" Margin="12,0"/></StackPanel>
+      </StackPanel>
+    </Expander>
+
+    <Expander x:Name="ActionsCard" Header="Acciones adicionales" Tag="Clics, rueda y teclado. Apagadas hasta que las actives.">
+      <StackPanel>
+        <Border Background="{DynamicResource Soft}" CornerRadius="10" Padding="16,12" Margin="0,0,0,18">
+          <TextBlock TextWrapping="Wrap" Text="Estas acciones llegan a la ventana que esté bajo el cursor o en primer plano, y pueden pulsar botones o escribir en ella. Pruébalas aquí antes y elige una zona o una aplicación donde no molesten."/>
+        </Border>
+        <TextBlock Style="{StaticResource H}" Text="Clic"/>
+        <UniformGrid Rows="1" Margin="0,0,-6,14">
+          <RadioButton GroupName="click" Style="{StaticResource Chip}" Content="Ninguno" IsChecked="{Binding Click, Converter={StaticResource Is}, ConverterParameter=None}"/>
+          <RadioButton GroupName="click" Style="{StaticResource Chip}" Content="Izquierdo" IsChecked="{Binding Click, Converter={StaticResource Is}, ConverterParameter=Left}"/>
+          <RadioButton GroupName="click" Style="{StaticResource Chip}" Content="Doble" IsChecked="{Binding Click, Converter={StaticResource Is}, ConverterParameter=Double}"/>
+          <RadioButton GroupName="click" Style="{StaticResource Chip}" Content="Derecho" IsChecked="{Binding Click, Converter={StaticResource Is}, ConverterParameter=Right}"/>
+        </UniformGrid>
+        <StackPanel Visibility="{Binding Click, Converter={StaticResource Is}, ConverterParameter=!None}">
+          <WrapPanel Margin="0,0,0,14">
+            <TextBox Text="{Binding ClickCount}" AutomationProperties.Name="Número de clics, de 1 a 10"/><TextBlock Text="veces, separadas" VerticalAlignment="Center" Margin="12,0"/>
+            <TextBox Text="{Binding ClickGap}" AutomationProperties.Name="Milisegundos entre clics"/><TextBlock Text="milisegundos" VerticalAlignment="Center" Margin="12,0"/>
+          </WrapPanel>
+          <CheckBox IsChecked="{Binding ClickFirst}" Content="Hacerlos antes del recorrido" Tag="Si no, se hacen al terminarlo."/>
+        </StackPanel>
+        <Border Height="1" Background="{DynamicResource Line}" Margin="0,2,0,18"/>
+        <CheckBox IsChecked="{Binding Scroll}" Content="Girar la rueda"/>
+        <StackPanel Visibility="{Binding Scroll, Converter={StaticResource Is}, ConverterParameter=True}">
+          <UniformGrid Rows="1" Margin="0,0,-6,12">
+            <RadioButton GroupName="wheel" Style="{StaticResource Chip}" Content="{Binding ScrollHorizontal, Converter={StaticResource WheelText}, ConverterParameter=RoundTrip}" IsChecked="{Binding ScrollKind, Converter={StaticResource Is}, ConverterParameter=RoundTrip}"/>
+            <RadioButton GroupName="wheel" Style="{StaticResource Chip}" Content="{Binding ScrollHorizontal, Converter={StaticResource WheelText}, ConverterParameter=Down}" IsChecked="{Binding ScrollKind, Converter={StaticResource Is}, ConverterParameter=Down}"/>
+            <RadioButton GroupName="wheel" Style="{StaticResource Chip}" Content="{Binding ScrollHorizontal, Converter={StaticResource WheelText}, ConverterParameter=Up}" IsChecked="{Binding ScrollKind, Converter={StaticResource Is}, ConverterParameter=Up}"/>
+          </UniformGrid>
+          <StackPanel Orientation="Horizontal" Margin="0,0,0,14"><TextBox Text="{Binding ScrollNotches}" AutomationProperties.Name="Pasos de rueda, de 1 a 20"/><TextBlock Text="pasos de rueda" VerticalAlignment="Center" Margin="12,0"/></StackPanel>
+          <CheckBox IsChecked="{Binding ScrollHorizontal}" Content="En horizontal"/>
+        </StackPanel>
+        <Border Height="1" Background="{DynamicResource Line}" Margin="0,2,0,18"/>
+        <CheckBox IsChecked="{Binding PressKey}" Content="Pulsar una tecla" Tag="F15 mantiene el equipo activo sin escribir nada."/>
+        <StackPanel Visibility="{Binding PressKey, Converter={StaticResource Is}, ConverterParameter=True}">
+          <WrapPanel>
+            <v:KeyBox Combo="{Binding ActionKey}" AutomationProperties.Name="Tecla o combinación que se pulsará"/>
+            <Button Style="{StaticResource Secondary}" Height="38" Margin="10,0,0,0" Tag="126" Click="KeyClick">F15</Button>
+            <Button Style="{StaticResource Secondary}" Height="38" Margin="6,0,0,0" Tag="16" Click="KeyClick">Mayús</Button>
+            <Button Style="{StaticResource Secondary}" Height="38" Margin="6,0,0,0" Tag="116" Click="KeyClick" ToolTip="Recarga la página en los navegadores">F5</Button>
+          </WrapPanel>
+          <TextBlock Style="{StaticResource Note}" Margin="0,8,0,16" Text="Sirven letras, números, flechas, F1 a F24, Intro, Espacio, Inicio, Fin y Re/Av Pág, solas o con Ctrl, Alt, Mayús o Win. Alt + F4 no se admite."/>
+        </StackPanel>
+        <v:TestPad x:Name="Pad" Margin="0,2,0,14"/>
+      </StackPanel>
+    </Expander>
+  </StackPanel>
+</UserControl>

@@ -8,11 +8,15 @@ Un solo archivo de menos de 1 MB para Windows 10 y 11. No se instala: descarga `
 
 ## Qué hace
 
-- **Dónde:** en la pantalla que uses, en una o varias pantallas, en una zona que dibujas o dentro de la ventana de una aplicación (también solo si está en primer plano).
-- **Cómo:** seis recorridos con la amplitud y la velocidad que quieras. Además, clic, rueda o una tecla.
-- **Cuándo:** intervalo fijo o variable, horario por días con descanso, parada automática y espera con batería.
-- **Te cede el ratón:** si lo tocas, lo suelta al instante y espera a que pares.
-- **A tu manera:** tema claro u oscuro, cinco colores, atajo global (`Ctrl + Alt + V`), bandeja e inicio con Windows.
+- **Dónde:** la pantalla que uses, una o varias pantallas, las zonas que dibujes o la ventana de una aplicación. Un mapa enseña dónde va a moverse.
+- **Cómo:** trece recorridos, uno de ellos dibujado por ti, con la amplitud, la velocidad y la aceleración que quieras. Además, clic, rueda o una tecla, apagados hasta que los actives.
+- **Cuándo:** intervalo fijo o variable, horario semanal con varios periodos al día, descansos y límites.
+- **Te cede el ratón:** si lo tocas, lo suelta al instante y espera a que pares. También puede esperar a pantalla completa, con ciertas aplicaciones o con batería.
+- **Perfiles:** varias configuraciones que se cambian desde Inicio, la bandeja o un atajo, y se exportan a un archivo.
+- **A tu manera:** claro u oscuro, tres tonos, cinco colores, tamaño de la interfaz y cinco atajos globales.
+- **Para saber qué pasa:** historial, estadísticas y diagnóstico, solo en tu equipo.
+
+![Los recorridos de Vaivén](docs/movimiento.png)
 
 ## Límites
 
@@ -20,9 +24,9 @@ Un solo archivo de menos de 1 MB para Windows 10 y 11. No se instala: descarga `
 - Windows no deja controlar ventanas abiertas como administrador, ni la pantalla de bloqueo.
 - El `.exe` no está firmado: la primera vez Windows puede avisar. Entra en «Más información» y «Ejecutar de todas formas».
 
-Para actualizar, pulsa **Actualizar** en Ajustes o en el aviso que sale arriba cuando hay una versión nueva. Vaivén pregunta a GitHub por la última versión al abrirse y una vez al día; no envía ningún dato tuyo.
+Para actualizar, pulsa **Actualizar** en Ajustes o en el aviso que sale arriba cuando hay una versión nueva. Antes de instalarla comprueba que la descarga coincide con la publicada, y si algo falla sigue con la que tenías. Vaivén pregunta a GitHub por la última versión al abrirse y una vez al día (se puede desactivar); no envía ningún dato tuyo ni registra lo que escribes.
 
-Los ajustes se guardan en `%APPDATA%\Vaiven\ajustes.xml`.
+Los ajustes se guardan en `%APPDATA%\Vaiven\vaiven.xml` y el historial en `historial.txt`. Con `Vaiven.exe --datos <carpeta>` se abre una copia independiente, con sus propios ajustes.
 
 ## Compilar
 
@@ -35,7 +39,7 @@ No hay que instalar nada, usa el compilador que Windows ya trae (C# 5):
 ## Publicar una versión
 
 ```powershell
-.\publicar.ps1 1.1.0
+.\publicar.ps1 2.0.1
 ```
 
-Cambia el número de versión, compila, comprueba, guarda los cambios y los sube. GitHub crea la versión con el `.exe` en un par de minutos.
+Escribe antes las novedades en [NOVEDADES.md](NOVEDADES.md), bajo el número de la versión. El script cambia el número de versión, compila, comprueba, guarda los cambios y los sube. GitHub crea la versión con el `.exe` en un par de minutos.

@@ -1,0 +1,74 @@
+<UserControl x:Class="Vaiven.BehaviorPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:v="clr-namespace:Vaiven">
+  <StackPanel>
+    <Border Style="{StaticResource Card}">
+      <StackPanel>
+        <CheckBox IsChecked="{Binding YieldToUser}" Content="Cederte el ratón" Tag="Si estás usando el equipo, espera a que termines antes de moverse."/>
+        <StackPanel Visibility="{Binding YieldToUser, Converter={StaticResource Is}, ConverterParameter=True}">
+          <WrapPanel Margin="0,0,0,8">
+            <TextBlock Text="Esperar" VerticalAlignment="Center" Margin="0,0,12,8"/>
+            <TextBox Style="{StaticResource Clock}" Text="{Binding YieldSeconds, Converter={StaticResource Time}}" Margin="0,0,0,8" AutomationProperties.Name="Tiempo sin actividad"/>
+            <TextBlock Text="sin actividad" VerticalAlignment="Center" Margin="12,0,16,8"/>
+            <WrapPanel x:Name="Waits"/>
+          </WrapPanel>
+          <CheckBox IsChecked="{Binding YieldMove}" Content="Cuando muevas el ratón"/>
+          <CheckBox IsChecked="{Binding YieldClicks}" Content="Cuando hagas clic"/>
+          <CheckBox IsChecked="{Binding YieldKeys}" Content="Cuando escribas o uses la rueda" Tag="Solo detecta que hay actividad. Nunca mira qué tecla es."/>
+        </StackPanel>
+      </StackPanel>
+    </Border>
+
+    <Border Style="{StaticResource Card}">
+      <StackPanel>
+        <TextBlock Style="{StaticResource H}" Text="Pausa inteligente"/>
+        <CheckBox IsChecked="{Binding PauseFullscreen}" Content="Con algo a pantalla completa" Tag="Juegos, vídeos y presentaciones."/>
+        <CheckBox IsChecked="{Binding PauseWithApps}" Content="Con ciertas aplicaciones"/>
+        <StackPanel Visibility="{Binding PauseWithApps, Converter={StaticResource Is}, ConverterParameter=True}">
+          <WrapPanel x:Name="AppChips" Margin="0,0,0,10"/>
+          <UniformGrid Rows="1" Margin="0,0,-6,16">
+            <RadioButton x:Name="FrontOnly" GroupName="front" Style="{StaticResource Chip}" Content="Mientras las uso" IsChecked="{Binding PauseAppsFront}"/>
+            <RadioButton x:Name="AnyOpen" GroupName="front" Style="{StaticResource Chip}" Content="Mientras estén abiertas"/>
+          </UniformGrid>
+        </StackPanel>
+        <CheckBox IsChecked="{Binding StopOnLock}" Content="Parar del todo al bloquear Windows" Tag="Con la sesión bloqueada o al cambiar de usuario siempre espera. Así, además, no se reanuda sola."/>
+      </StackPanel>
+    </Border>
+
+    <Border Style="{StaticResource Card}">
+      <StackPanel>
+        <DockPanel><TextBlock x:Name="PowerNote" DockPanel.Dock="Right" Style="{StaticResource Note}" VerticalAlignment="Center" Margin="0,0,0,12"/><TextBlock Style="{StaticResource H}" Text="Energía"/></DockPanel>
+        <TextBlock Text="Mientras trabaja" Margin="0,0,0,8"/>
+        <UniformGrid Rows="1" Margin="0,0,-6,16">
+          <RadioButton GroupName="awake" Style="{StaticResource Chip}" Content="Pantalla encendida" ToolTip="Ni la pantalla se apaga ni el equipo se suspende" IsChecked="{Binding Awake, Converter={StaticResource Is}, ConverterParameter=Screen}"/>
+          <RadioButton GroupName="awake" Style="{StaticResource Chip}" Content="Solo sin suspenderse" ToolTip="La pantalla puede apagarse" IsChecked="{Binding Awake, Converter={StaticResource Is}, ConverterParameter=System}"/>
+          <RadioButton GroupName="awake" Style="{StaticResource Chip}" Content="Como diga Windows" IsChecked="{Binding Awake, Converter={StaticResource Is}, ConverterParameter=No}"/>
+        </UniformGrid>
+        <CheckBox IsChecked="{Binding SkipOnBattery}" Content="Trabajar solo con corriente" Tag="En portátiles, espera mientras use la batería."/>
+        <CheckBox IsChecked="{Binding SkipOnSaver}" Content="Esperar durante el ahorro de energía"/>
+      </StackPanel>
+    </Border>
+
+    <Border Style="{StaticResource Card}" DataContext="{x:Static v:Store.Prefs}">
+      <StackPanel>
+        <TextBlock Style="{StaticResource H}" Text="Arranque"/>
+        <CheckBox IsChecked="{Binding StartWithWindows}" Content="Abrir Vaivén al iniciar Windows"/>
+        <UniformGrid Rows="1" Margin="0,0,-6,16" Visibility="{Binding StartWithWindows, Converter={StaticResource Is}, ConverterParameter=True}">
+          <RadioButton GroupName="start" Style="{StaticResource Chip}" Content="En la bandeja" IsChecked="{Binding StartKind, Converter={StaticResource Is}, ConverterParameter=Tray}"/>
+          <RadioButton GroupName="start" Style="{StaticResource Chip}" Content="Minimizada" IsChecked="{Binding StartKind, Converter={StaticResource Is}, ConverterParameter=Minimized}"/>
+          <RadioButton GroupName="start" Style="{StaticResource Chip}" Content="Con la ventana abierta" IsChecked="{Binding StartKind, Converter={StaticResource Is}, ConverterParameter=Window}"/>
+        </UniformGrid>
+        <CheckBox IsChecked="{Binding StartRunning}" Content="Empezar a mover al abrirse" Tag="Si no, se abre parada y tú decides cuándo empieza."/>
+      </StackPanel>
+    </Border>
+
+    <Border Style="{StaticResource Card}" DataContext="{x:Static v:Store.Prefs}">
+      <StackPanel>
+        <TextBlock Style="{StaticResource H}" Text="Ventana"/>
+        <CheckBox IsChecked="{Binding CloseToTray}" Content="Seguir trabajando al cerrarla" Tag="Se queda en la bandeja, junto al reloj."/>
+        <CheckBox IsChecked="{Binding MinimizeToTray}" Content="Minimizar a la bandeja"/>
+        <CheckBox IsChecked="{Binding AlwaysOnTop}" Content="Siempre visible" Tag="Por encima de las demás ventanas."/>
+        <CheckBox IsChecked="{Binding RememberWindow}" Content="Recordar tamaño y posición" Tag="Si no, se abre centrada en la pantalla principal."/>
+        <CheckBox IsChecked="{Binding ConfirmExit}" Content="Preguntar antes de salir"/>
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

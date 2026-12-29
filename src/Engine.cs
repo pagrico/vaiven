@@ -10,38 +10,80 @@ using Microsoft.Win32;
 
 namespace Vaiven
 {
+    public enum State { Ready, Running, Moving, Yielding, Paused, OffSchedule, Power, Waiting, Error }
+
+    /// <summary>Decide cuándo toca moverse y mueve el cursor. No sabe nada de la interfaz.</summary>
     public class Engine
     {
         readonly Settings s;
         readonly Random random = new Random();
         readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
-        DateTime startedAt, cycleStart, lastUser = DateTime.MinValue;
+        DateTime startedAt, cycleStart, lastTick, lastUser = DateTime.MinValue, pausedUntil, workStart, restUntil;
         DateTime? next;
         uint ownInputEnd;
-        bool cancel, awake, locked;
+        Point lastCursor;
+        AwakeKind awake = AwakeKind.No;
+        bool cancel, locked, watched, appSeen, clicking;
+        int ticks, turn;
+        State logged;
+        string zoneProblem;
 
         public event Action Changed;
+        public State State { get; private set; }
+        /// <summary>Por qué está así, si hace falta explicarlo.</summary>
+        public string Reason { get; private set; }
         public bool Running { get; private set; }
         public bool Moving { get; private set; }
-        /// <summary>Qué le impide trabajar, o null si nada.</summary>
-        public string Blocked { get; private set; }
+        public bool Paused { get { return Running && pausedUntil > DateTime.UtcNow; } }
         public List<Rectangle> Zones { get; private set; }
-        public List<Point> Path { get; private set; }
+        public Route Route { get; private set; }
+        public DateTime? LastMove { get; private set; }
+        public int Moves { get; private set; }
 
         public Engine(Settings settings)
         {
             s = settings;
             Zones = new List<Rectangle>();
             ownInputEnd = Native.LastInputTick();
-            s.PropertyChanged += (o, e) => { if (e.PropertyName.Contains("Interval")) next = null; };
-            SystemEvents.SessionSwitch += (o, e) =>
+            lastCursor = Native.Cursor();
+            s.PropertyChanged += (o, e) =>
             {
-                if (e.Reason == SessionSwitchReason.SessionLock) locked = true;
-                if (e.Reason == SessionSwitchReason.SessionUnlock) locked = false;
+                if (e.PropertyName.StartsWith("Interval")) next = null;
+                if (e.PropertyName == "AppKey" || e.PropertyName == "Place") appSeen = false;
+                ticks = 0; // las zonas se recalculan en el siguiente tic
             };
+            SystemEvents.SessionSwitch += (o, e) => timer.Dispatcher.BeginInvoke(new Action(() => SessionChanged(e.Reason)));
+            SystemEvents.PowerModeChanged += (o, e) => { if (e.Mode == PowerModes.Resume) timer.Dispatcher.BeginInvoke(new Action(() => { next = null; cancel = true; })); };
+            SystemEvents.DisplaySettingsChanged += (o, e) => timer.Dispatcher.BeginInvoke(new Action(() => { cancel = true; ticks = 0; }));
             timer.Tick += Tick;
-            timer.Start();
         }
+
+        void SessionChanged(SessionSwitchReason reason)
+        {
+            if (reason == SessionSwitchReason.SessionLock || reason == SessionSwitchReason.ConsoleDisconnect || reason == SessionSwitchReason.RemoteDisconnect)
+            {
+                locked = cancel = true;
+                if (Running && s.StopOnLock) Stop("Parado al bloquear Windows.");
+            }
+            if (reason == SessionSwitchReason.SessionUnlock || reason == SessionSwitchReason.ConsoleConnect || reason == SessionSwitchReason.RemoteConnect) locked = false;
+        }
+
+        /// <summary>La interfaz está a la vista y quiere datos en vivo aunque esté parado.</summary>
+        public bool Watched
+        {
+            get { return watched; }
+            set { watched = value; Schedule(); }
+        }
+
+        /// <summary>Parado y sin nadie mirando no gasta nada.</summary>
+        void Schedule()
+        {
+            bool needed = Running || watched;
+            if (needed && !timer.IsEnabled) { ticks = 0; Tick(null, null); timer.Start(); }
+            if (!needed) timer.Stop();
+        }
+
+        public DateTime? Next { get { return next; } }
 
         public TimeSpan Remaining
         {
@@ -58,143 +100,254 @@ namespace Vaiven
             }
         }
 
-        public bool UserActive { get { return s.YieldToUser && (DateTime.UtcNow - lastUser).TotalSeconds < 1.5; } }
+        public TimeSpan Elapsed { get { return Running ? DateTime.UtcNow - startedAt : TimeSpan.Zero; } }
 
-        public void Toggle() { if (Running) Stop(); else Start(); }
+        public void Toggle() { if (Running) Stop(null); else Start(); }
 
         public void Start()
         {
+            if (Running) return;
             Running = true;
-            startedAt = DateTime.UtcNow;
+            startedAt = workStart = lastTick = DateTime.UtcNow;
+            pausedUntil = restUntil = DateTime.MinValue;
             next = null;
+            LastMove = null;
+            Moves = 0;
+            appSeen = false;
+            logged = State = State.Running;
+            Store.Today.Sessions++;
+            History.Add("Inicio", "En marcha con el perfil «" + Store.Active.Name + "».");
+            Schedule();
             Notify();
         }
 
-        public void Stop()
+        /// <summary>Con motivo, se queda a la vista para que se sepa por qué ha parado solo.</summary>
+        public void Stop(string why)
         {
+            if (!Running) return;
+            string total = Moves + (Moves == 1 ? " movimiento" : " movimientos") + " en " + Texts.Short(Elapsed.TotalSeconds) + ".";
             Running = false;
             cancel = true;
             next = null;
-            Awake(false);
+            State = State.Ready;
+            Reason = why;
+            KeepAwake(AwakeKind.No);
+            History.Add("Parada", (why ?? "Parado a mano.") + " " + total);
+            Schedule();
             Notify();
+        }
+
+        /// <summary>Sin duración, hasta que se reanude.</summary>
+        public void Pause(TimeSpan? time)
+        {
+            if (!Running) return;
+            pausedUntil = time == null ? DateTime.MaxValue : DateTime.UtcNow + time.Value;
+            cancel = true;
+            next = null;
+            Tick(null, null);
+        }
+
+        public void Resume()
+        {
+            pausedUntil = restUntil = DateTime.MinValue;
+            workStart = DateTime.UtcNow;
+            Tick(null, null);
         }
 
         void Notify() { if (Changed != null) Changed(); }
 
-        void Awake(bool on)
+        void KeepAwake(AwakeKind kind)
         {
-            if (awake == on) return;
-            awake = on;
-            Native.KeepAwake(on);
+            if (awake == kind) return;
+            awake = kind;
+            Native.KeepAwake(kind);
+        }
+
+        void Fail(string what)
+        {
+            State = State.Error;
+            Reason = what;
+            if (logged != State.Error) History.Add("Error", what);
+            logged = State.Error;
+            cycleStart = DateTime.UtcNow;
+            next = Running ? cycleStart.AddSeconds(Math.Max(5, s.Interval)) : (DateTime?)null; // vuelve a intentarlo solo
         }
 
         async void Tick(object sender, EventArgs e)
         {
             if (Moving) return;
-            Blocked = RefreshZones();
-            ReadUserInput();
-            if (Running)
+            try
             {
-                var now = DateTime.UtcNow;
-                if (s.AutoStop && now >= startedAt.AddMinutes(s.AutoStopMinutes)) { Stop(); return; }
-                Blocked = Blocker() ?? Blocked;
-                Awake(Blocked == null && s.KeepAwake);
-                if (Blocked != null) next = null;
-                else
-                {
-                    if (next == null)
-                    {
-                        cycleStart = now;
-                        int max = Math.Max(s.Interval, s.IntervalMax);
-                        next = now.AddSeconds(s.RandomInterval ? s.Interval + random.NextDouble() * (max - s.Interval) : s.Interval);
-                    }
-                    if (s.YieldToUser && lastUser.AddSeconds(s.YieldSeconds) > next)
-                    {
-                        cycleStart = lastUser;
-                        next = lastUser.AddSeconds(s.YieldSeconds);
-                    }
-                    if (now >= next) await RunCycle();
-                }
+                bool due = ticks++ % 4 == 0;
+                if (watched || due) RefreshZones();
+                ReadUserInput();
+                if (Running) await Step();
             }
+            catch (Exception x) { Fail("Algo ha fallado: " + x.Message); }
             Notify();
         }
 
-        /// <summary>Entrada real = la última registrada por Windows no es la que enviamos nosotros.</summary>
-        void ReadUserInput()
+        async Task Step()
         {
-            uint tick = Native.LastInputTick();
-            if (unchecked((int)(tick - ownInputEnd)) <= 50) return;
-            lastUser = DateTime.UtcNow.AddMilliseconds(-unchecked((uint)Environment.TickCount - tick));
+            var now = DateTime.UtcNow;
+            double passed = (now - lastTick).TotalSeconds;
+            lastTick = now;
+            string end = Limit(now);
+            if (end != null) { Stop(end); return; }
+
+            string why;
+            var blocked = Blocker(now, out why);
+            if (passed < 5) // tras una suspensión no se cuenta el tiempo dormido
+            {
+                if (blocked == State.Running) Store.Today.Active += passed; else Store.Today.Paused += passed;
+            }
+            KeepAwake(blocked == State.Running ? s.Awake : AwakeKind.No);
+            if (blocked != State.Running)
+            {
+                next = null;
+                Enter(blocked, why);
+                return;
+            }
+            if (next == null)
+            {
+                int min, max;
+                s.Range(out min, out max);
+                cycleStart = now;
+                next = now.AddSeconds(min + random.NextDouble() * (max - min));
+            }
+            bool yielding = s.YieldToUser && lastUser.AddSeconds(s.YieldSeconds) > now;
+            if (yielding && lastUser.AddSeconds(s.YieldSeconds) > next)
+            {
+                cycleStart = lastUser;
+                next = lastUser.AddSeconds(s.YieldSeconds);
+            }
+            if (State != State.Error || now >= next)
+            {
+                if (yielding && (now - lastUser).TotalSeconds < 1.5) Enter(State.Yielding, "Estás usando el equipo. Espero a que pares.");
+                else Enter(State.Running, null);
+            }
+            if (now >= next) await RunCycle();
         }
 
-        string Blocker()
+        /// <summary>Cambia de estado y apunta en el historial las pausas y las reanudaciones, no cada segundo de uso.</summary>
+        void Enter(State state, string why)
         {
-            if (locked) return "La sesión está bloqueada.";
-            if (!s.InSchedule(DateTime.Now)) return "Fuera del horario que has marcado.";
-            if (s.SkipOnBattery && SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Offline)
-                return "El equipo está usando la batería.";
+            State = state;
+            Reason = why;
+            var kind = state == State.Yielding || state == State.Moving ? State.Running : state;
+            if (kind == logged) return;
+            logged = kind;
+            if (kind == State.Running) History.Add("Reanudación", "Vuelve a trabajar.");
+            else History.Add("Pausa", why ?? "En pausa.");
+        }
+
+        string Limit(DateTime now)
+        {
+            if (s.StopAfterOn && now >= startedAt.AddSeconds(s.StopAfter)) return "Ha pasado el tiempo que marcaste (" + Texts.Short(s.StopAfter) + ").";
+            if (s.StopMovesOn && Moves >= s.StopMoves) return "Ha hecho los " + s.StopMoves + " movimientos que marcaste.";
+            if (s.StopAtOn)
+            {
+                var begun = startedAt.ToLocalTime();
+                var stop = begun.Date.AddMinutes(Week.Minutes(s.StopAt));
+                if (stop <= begun) stop = stop.AddDays(1);
+                if (now.ToLocalTime() >= stop) return "Han llegado las " + s.StopAt + ".";
+            }
+            if (s.Place == Place.App && s.StopWithApp && s.AppKey != "")
+            {
+                if (Zones.Count > 0) appSeen = true;
+                else if (appSeen && ticks % 4 == 1 && Native.Windows().All(w => w.Key != s.AppKey)) return "Se ha cerrado " + s.AppKey.Split('|').Last() + ".";
+            }
             return null;
         }
 
-        string RefreshZones()
+        State Blocker(DateTime now, out string why)
         {
-            string problem = null;
-            var screens = Screen.AllScreens.Select(x => x.Bounds).ToList();
-            var zones = new List<Rectangle>();
-            switch (s.Place)
+            why = null;
+            if (pausedUntil > now)
             {
-                case Place.Cursor:
-                    zones.Add(Screen.FromPoint(Native.Cursor()).Bounds);
-                    break;
-                case Place.Screens:
-                    // shortcut: Windows puede renumerar las pantallas al cambiar cables; usar el id del monitor si molesta.
-                    var chosen = s.Screens.Split('|');
-                    zones.AddRange(Screen.AllScreens.Where(x => chosen.Contains(x.DeviceName)).Select(x => x.Bounds));
-                    problem = "Elige al menos una pantalla conectada.";
-                    break;
-                case Place.Zone:
-                    zones = Visible(new Rectangle(s.ZoneX, s.ZoneY, s.ZoneW, s.ZoneH), screens);
-                    problem = s.ZoneW == 0 ? "Dibuja la zona en la que quieres que trabaje." : "La zona está fuera de las pantallas conectadas.";
-                    break;
-                case Place.App:
-                    problem = AppZone(zones, screens);
-                    break;
+                why = pausedUntil == DateTime.MaxValue ? "En pausa hasta que la reanudes." : "En pausa hasta las " + pausedUntil.ToLocalTime().ToString("HH:mm") + ".";
+                return State.Paused;
             }
-            Zones = zones;
-            return zones.Count == 0 ? problem : null;
+            if (locked) { why = "La sesión de Windows está bloqueada."; return State.Paused; }
+            if (s.ScheduleOn && !Week.Contains(s.Week, DateTime.Now))
+            {
+                var start = Week.Next(s.Week, DateTime.Now);
+                why = start == null ? "El horario no tiene ningún periodo." : "Vuelve " + Texts.When(start.Value) + ".";
+                return State.OffSchedule;
+            }
+            if (s.RestOn)
+            {
+                if (restUntil > now) { why = "Descanso hasta las " + restUntil.ToLocalTime().ToString("HH:mm") + "."; return State.Paused; }
+                if (restUntil != DateTime.MinValue) { restUntil = DateTime.MinValue; workStart = now; }
+                if (now >= workStart.AddSeconds(s.WorkSeconds))
+                {
+                    restUntil = now.AddSeconds(s.RestSeconds);
+                    why = "Descanso hasta las " + restUntil.ToLocalTime().ToString("HH:mm") + ".";
+                    return State.Paused;
+                }
+            }
+            if (s.SkipOnBattery || s.SkipOnSaver)
+            {
+                int line, percent;
+                bool saver;
+                Native.Power(out line, out percent, out saver);
+                if (s.SkipOnBattery && line == 0) { why = "Espera a que conectes el equipo a la corriente."; return State.Power; }
+                if (s.SkipOnSaver && saver) { why = "Windows está ahorrando energía."; return State.Power; }
+            }
+            if (s.PauseFullscreen && Native.Fullscreen()) { why = "Hay algo a pantalla completa."; return State.Paused; }
+            if (s.PauseWithApps && s.PauseApps != "")
+            {
+                var apps = s.PauseApps.Split('|');
+                var front = s.PauseAppsFront ? Native.Foreground() : null;
+                string found = s.PauseAppsFront ? apps.FirstOrDefault(a => front != null && front.Key == a) : apps.FirstOrDefault(Native.Windows().Select(w => w.Key).Contains);
+                if (found != null) { why = "Estás usando " + found + "."; return State.Paused; }
+            }
+            if (zoneProblem != null) { why = zoneProblem; return State.Waiting; }
+            return State.Running;
         }
 
-        string AppZone(List<Rectangle> zones, List<Rectangle> screens)
+        void RefreshZones() { Zones = Places.Find(s, out zoneProblem); }
+
+        /// <summary>
+        /// Entrada real = la última registrada por Windows no es la que enviamos nosotros. Solo se mira si ha habido movimiento,
+        /// clic u otra cosa (teclado o rueda): nunca qué tecla era.
+        /// </summary>
+        void ReadUserInput()
         {
-            if (s.AppKey == "") return "Elige la aplicación en la que quieres que trabaje.";
-            string name = s.AppKey.Split('|').Last();
-            if (s.OnlyForeground)
-            {
-                var front = Native.Foreground();
-                if (front == null || front.Key != s.AppKey) return "Esperando a que " + name + " esté en primer plano.";
-                zones.AddRange(Visible(Native.Bounds(front.Handle), screens));
-                return "Esperando a que " + name + " esté a la vista.";
-            }
-            var windows = Native.Windows().Where(w => w.Key == s.AppKey).ToList();
-            foreach (var w in windows)
-            {
-                zones.AddRange(Visible(Native.Bounds(w.Handle), screens));
-                if (zones.Count > 0) return null;
-            }
-            return windows.Count == 0 ? "Esperando a que abras " + name + "." : name + " está minimizada.";
+            var cursor = Native.Cursor();
+            bool moved = cursor != lastCursor, clicked = Native.Clicked();
+            lastCursor = cursor;
+            uint tick = Native.LastInputTick();
+            if (unchecked((int)(tick - ownInputEnd)) <= 50) return;
+            if (moved && s.YieldMove || clicked && s.YieldClicks || !moved && !clicked && s.YieldKeys)
+                lastUser = DateTime.UtcNow.AddMilliseconds(-unchecked((uint)Environment.TickCount - tick));
         }
 
-        static List<Rectangle> Visible(Rectangle r, List<Rectangle> screens)
+        /// <summary>La zona de este ciclo: la del cursor, por turnos o al azar.</summary>
+        Rectangle Choose(Point cursor)
         {
-            return screens.Select(x => Rectangle.Intersect(x, r)).Where(x => x.Width > 1 && x.Height > 1).ToList();
+            if (Zones.Count > 1 && (s.Place == Place.Screens || s.Place == Place.Zone))
+            {
+                if (s.Order == Order.InTurn) return Zones[turn++ % Zones.Count];
+                if (s.Order == Order.Random) return Zones[random.Next(Zones.Count)];
+            }
+            return Zones.FirstOrDefault(z => z.Contains(cursor)).IsEmpty ? Zones[0] : Zones.First(z => z.Contains(cursor));
         }
 
-        public static Point Origin(Point cursor, List<Rectangle> zones, out Rectangle zone)
+        static PointF Origin(Point cursor, Rectangle zone)
         {
-            zone = zones.FirstOrDefault(z => z.Contains(cursor));
-            if (!zone.IsEmpty) return cursor;
-            zone = zones[0];
-            return new Point(zone.X + zone.Width / 2, zone.Y + zone.Height / 2);
+            return zone.Contains(cursor) ? cursor : new PointF(zone.X + zone.Width / 2, zone.Y + zone.Height / 2);
+        }
+
+        /// <summary>El recorrido que haría ahora mismo, para enseñarlo en el mapa.</summary>
+        public Route Preview()
+        {
+            if (Route != null) return Route;
+            if (Zones.Count == 0 || !s.MoveCursor) return null;
+            var cursor = Native.Cursor();
+            var zone = Zones.FirstOrDefault(z => z.Contains(cursor));
+            if (zone.IsEmpty) zone = Zones[0];
+            return Paths.Build(s.Pattern, Origin(cursor, zone), s.Size, zone, new Random(7), Store.PathOf(s));
         }
 
         /// <summary>Un movimiento completo. Se detiene en cuanto el usuario toca el ratón.</summary>
@@ -202,96 +355,165 @@ namespace Vaiven
         {
             if (Moving) return;
             RefreshZones();
-            if (Zones.Count == 0) return;
+            if (Zones.Count == 0) { Reason = zoneProblem; Notify(); return; }
             Moving = true;
             cancel = false;
+            if (Running) Enter(State.Moving, null); else { State = State.Moving; Reason = null; }
             Notify();
+            Native.timeBeginPeriod(1);
+            Native.Clicked(); // los clics anteriores ya no cuentan
+            string failure = null;
             try
             {
                 Point start = Native.Cursor();
                 bool ok = true;
                 if (s.MoveCursor || s.Click != ClickKind.None || s.Scroll)
                 {
-                    Rectangle zone;
-                    Point origin = Origin(start, Zones, out zone);
-                    if (origin != start) ok = await Travel(start, origin);
-                    if (ok && s.MoveCursor)
-                    {
-                        var path = Paths.Build(s.Pattern, origin, s.Size, zone, random);
-                        ok = await Glide(path, Paths.Time(path, s.Speed));
-                    }
+                    var zone = Choose(start);
+                    var origin = Origin(start, zone);
+                    var route = s.MoveCursor ? Paths.Build(s.Pattern, origin, s.Size, zone, random, Store.PathOf(s)) : null;
+                    ok = await Travel(route == null ? origin : route.Points[0]);
+                    if (ok && s.ClickFirst) ok = await Clicks(false);
+                    if (ok && route != null) ok = await Follow(route);
                 }
-                if (ok) ok = await Act();
-                if (ok && s.ReturnCursor && Native.Cursor() != start) await Travel(Native.Cursor(), start);
+                if (ok) ok = await Actions(false);
+                if (ok && s.ReturnCursor) await Travel(start);
+                if (ok) { LastMove = DateTime.UtcNow; Moves++; Store.Today.Moves++; }
             }
+            catch (InvalidOperationException e) { failure = e.Message; }
             finally
             {
+                Native.timeEndPeriod(1);
                 ownInputEnd = unchecked((uint)Environment.TickCount);
-                Path = null;
+                lastCursor = Native.Cursor();
+                Route = null;
                 Moving = false;
                 next = null;
+                State = Running ? State.Running : State.Ready;
+                if (failure != null) Fail(failure);
                 Notify();
             }
         }
 
-        async Task<bool> Act()
+        async Task<bool> Follow(Route route)
         {
-            var under = Native.Under(Native.Cursor());
-            // Nunca pulsa sobre Vaivén, ni sobre otra ventana que tape a la aplicación elegida.
-            bool safe = under != null && under.Pid != Process.GetCurrentProcess().Id && (s.Place != Place.App || under.Key == s.AppKey);
-            if (safe && s.Click != ClickKind.None)
+            if (s.PauseStart && !await Wait(s.PauseMs)) return false;
+            int parts = s.PauseMiddle && s.Pattern != Pattern.Subtle ? s.PauseCount + 1 : 1;
+            for (int i = 0; i < parts; i++)
             {
-                Native.Click(s.Click == ClickKind.Right);
-                if (s.Click == ClickKind.Double) Native.Click(false);
+                if (i > 0 && !await Wait(s.PauseMs)) return false;
+                double from = route.Length * i / parts, to = route.Length * (i + 1) / parts;
+                if (!await Glide(route, from, to, Paths.Time(to - from, s.Speed))) return false;
             }
-            if (safe && s.Scroll)
+            return !s.PauseEnd || await Wait(s.PauseMs);
+        }
+
+        /// <summary>Clic (si no se hizo al principio), rueda y tecla. En la zona de pruebas de la interfaz no hacen falta las protecciones.</summary>
+        public async Task<bool> Actions(bool test)
+        {
+            if ((test || !s.ClickFirst) && !await Clicks(test)) return false;
+            if (s.Scroll && Safe(test))
             {
-                Native.Wheel(-s.ScrollNotches);
-                await Task.Delay(250);
-                Native.Wheel(s.ScrollNotches);
+                int notches = s.ScrollKind == ScrollKind.Up ? s.ScrollNotches : -s.ScrollNotches;
+                if (s.ScrollHorizontal) notches = -notches; // en horizontal, positivo es a la derecha
+                Native.Wheel(notches, s.ScrollHorizontal);
+                if (s.ScrollKind == ScrollKind.RoundTrip)
+                {
+                    await Task.Delay(250); // sin cancelar a medias: la rueda siempre vuelve a su sitio
+                    Native.Wheel(-notches, s.ScrollHorizontal);
+                }
             }
             if (s.PressKey)
             {
                 var front = Native.Foreground();
-                if (s.Place != Place.App || (front != null && front.Key == s.AppKey)) Native.Press(s.ActionVk);
+                int vk = s.ActionKey & 0xFF;
+                bool harmless = vk >= 0x7C && vk <= 0x87; // F13 a F24
+                bool own = front != null && front.Pid == Native.OwnPid;
+                if (test || (harmless || !own) && (s.Place != Place.App || front != null && front.Key == s.AppKey)) Native.Press(s.ActionKey);
+            }
+            return test || !cancel;
+        }
+
+        async Task<bool> Clicks(bool test)
+        {
+            if (s.Click == ClickKind.None) return true;
+            clicking = true;
+            try
+            {
+                for (int i = 0; i < s.ClickCount; i++)
+                {
+                    if (i > 0 && !await Wait(s.ClickGap)) return false;
+                    if (!Safe(test)) return true;
+                    Native.Click(s.Click == ClickKind.Right);
+                    if (s.Click == ClickKind.Double) Native.Click(false);
+                }
+                return true;
+            }
+            finally { Native.Clicked(); clicking = false; }
+        }
+
+        /// <summary>Nunca pulsa sobre Vaivén, ni sobre otra ventana que tape a la aplicación elegida.</summary>
+        bool Safe(bool test)
+        {
+            var under = Native.Under(Native.Cursor());
+            if (test) return under != null && under.Pid == Native.OwnPid;
+            return under != null && under.Pid != Native.OwnPid && (s.Place != Place.App || under.Key == s.AppKey);
+        }
+
+        /// <summary>Ir a la zona o volver: a la velocidad elegida, o más deprisa si así tardaría más de 1,5 s.</summary>
+        async Task<bool> Travel(PointF to)
+        {
+            var from = Native.Cursor();
+            if (Math.Abs(from.X - to.X) < 1 && Math.Abs(from.Y - to.Y) < 1) return !cancel;
+            var line = Paths.Line(from, to);
+            return await Glide(line, 0, line.Length, Math.Min(1500, Paths.Time(line.Length, s.Speed)));
+        }
+
+        async Task<bool> Wait(int ms)
+        {
+            var clock = Stopwatch.StartNew();
+            var still = Native.Cursor();
+            while (clock.ElapsedMilliseconds < ms)
+            {
+                if (cancel || Interrupted(still)) return false;
+                await Task.Delay((int)Math.Max(1, Math.Min(30, ms - clock.ElapsedMilliseconds)));
             }
             return !cancel;
         }
 
-        /// <summary>Ir a la zona o volver: a la velocidad elegida, o más deprisa si así tardaría más de 1,5 s.</summary>
-        Task<bool> Travel(Point from, Point to)
+        async Task<bool> Glide(Route route, double from, double to, int ms)
         {
-            var line = Paths.Line(from, to);
-            return Glide(line, Math.Min(1500, Paths.Time(line, s.Speed)));
-        }
-
-        async Task<bool> Glide(List<Point> points, int ms)
-        {
-            Path = points;
+            Route = route;
             var clock = Stopwatch.StartNew();
             Point? last = null;
             while (!cancel)
             {
-                if (last != null && UserMoved(last.Value)) { lastUser = DateTime.UtcNow; return false; }
-                double t = ms <= 0 ? 1 : Math.Min(1, clock.ElapsedMilliseconds / (double)ms);
-                // Entre dos puntos se interpola: a baja velocidad avanza píxel a píxel, sin saltos.
-                double at = Paths.Ease(t) * (points.Count - 1);
-                int i = Math.Min((int)at, points.Count - 2);
-                Point a = points[i], b = points[i + 1];
-                var p = new Point((int)Math.Round(a.X + (b.X - a.X) * (at - i)), (int)Math.Round(a.Y + (b.Y - a.Y) * (at - i)));
-                if (p != last) { Native.MoveTo(p); last = p; }
+                if (last != null && Interrupted(last.Value)) return false;
+                double t = Math.Min(1, clock.ElapsedMilliseconds / (double)ms);
+                var at = route.At(from + (to - from) * Paths.Ease(t, s));
+                var p = new Point((int)Math.Round(at.X), (int)Math.Round(at.Y));
+                if (p != last)
+                {
+                    if (!Native.MoveTo(p)) throw new InvalidOperationException("Windows no deja mover el ratón ahora. Puede haber un aviso de seguridad abierto.");
+                    last = p;
+                }
                 if (t >= 1) return true;
-                await Task.Delay(10);
+                await Task.Delay(8);
             }
             return false;
         }
 
-        static bool UserMoved(Point expected)
+        bool Interrupted(Point expected)
         {
+            bool touched = !clicking && s.YieldClicks && Native.Clicked();
             // Entre pantallas de distinta altura hay huecos donde Windows recoloca el cursor por su cuenta.
-            if (!Screen.AllScreens.Any(x => x.Bounds.Contains(expected))) return false;
-            Point p = Native.Cursor();
-            return Math.Abs(p.X - expected.X) > 2 || Math.Abs(p.Y - expected.Y) > 2;
+            if (!touched && Screen.AllScreens.Any(x => x.Bounds.Contains(expected)))
+            {
+                Point p = Native.Cursor();
+                touched = Math.Abs(p.X - expected.X) > 2 || Math.Abs(p.Y - expected.Y) > 2;
+            }
+            if (touched) lastUser = DateTime.UtcNow;
+            return touched;
         }
     }
 }

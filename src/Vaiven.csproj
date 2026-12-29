@@ -23,9 +23,11 @@
     <Reference Include="System" />
     <Reference Include="System.Core" />
     <Reference Include="System.Drawing" />
+    <Reference Include="System.Runtime.Serialization" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Xaml" />
     <Reference Include="System.Xml" />
+    <Reference Include="System.Xml.Linq" />
     <Reference Include="WindowsBase" />
     <Reference Include="PresentationCore" />
     <Reference Include="PresentationFramework" />
@@ -33,16 +35,9 @@
   <ItemGroup>
     <ApplicationDefinition Include="App.xaml" />
     <Page Include="MainWindow.xaml" />
-    <Compile Include="App.xaml.cs"><DependentUpon>App.xaml</DependentUpon></Compile>
-    <Compile Include="MainWindow.xaml.cs"><DependentUpon>MainWindow.xaml</DependentUpon></Compile>
-    <Compile Include="Settings.cs" />
-    <Compile Include="Paths.cs" />
-    <Compile Include="Native.cs" />
-    <Compile Include="Engine.cs" />
-    <Compile Include="Visuals.cs" />
-    <Compile Include="ZonePicker.cs" />
-    <Compile Include="Updater.cs" />
-    <Compile Include="SelfCheck.cs" />
+    <Page Include="Pages\*.xaml" />
+    <Compile Include="*.cs" />
+    <Compile Include="Pages\*.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Resource Include="vaiven.ico" />
     <Resource Include="reposo.ico" />
