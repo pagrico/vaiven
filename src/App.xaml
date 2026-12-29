@@ -17,7 +17,6 @@
       <Setter Property="FontFamily" Value="{StaticResource Display}"/>
       <Setter Property="FontSize" Value="17"/>
       <Setter Property="Margin" Value="0,0,0,12"/>
-      <Setter Property="AutomationProperties.HeadingLevel" Value="Level2"/>
       <Setter Property="Foreground" Value="{DynamicResource Text}"/>
     </Style>
     <Style x:Key="Note" TargetType="TextBlock">
