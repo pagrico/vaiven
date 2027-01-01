@@ -35,6 +35,7 @@
   <ItemGroup>
     <ApplicationDefinition Include="App.xaml" />
     <Page Include="MainWindow.xaml" />
+    <Page Include="InstallWindow.xaml" />
     <Page Include="Pages\*.xaml" />
     <Compile Include="*.cs" />
     <Compile Include="Pages\*.cs" />

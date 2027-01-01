@@ -24,5 +24,5 @@ jobs:
           $numero = [regex]::Escape($env:GITHUB_REF_NAME.Substring(1))
           $notas = [regex]::Match((Get-Content NOVEDADES.md -Raw), "(?ms)^## $numero\s*\n(.*?)(?=^## |\z)").Groups[1].Value.Trim()
           if ($notas) { Set-Content notas.md $notas; $con = '--notes-file', 'notas.md' } else { $con = , '--generate-notes' }
-          gh release create $env:GITHUB_REF_NAME bin\Vaiven.exe --verify-tag --title "Vaivén $env:GITHUB_REF_NAME" @con
+          gh release create $env:GITHUB_REF_NAME bin\Vaiven-Instalador.exe bin\Vaiven.exe --verify-tag --title "Vaivén $env:GITHUB_REF_NAME" @con
           exit $LASTEXITCODE

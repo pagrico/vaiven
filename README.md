@@ -4,7 +4,10 @@ Mueve el ratón cada cierto tiempo para que Windows no se dé por inactivo, **do
 
 ![Vaivén en marcha](docs/captura.png)
 
-Un solo archivo de menos de 1 MB para Windows 10 y 11. No se instala: descarga `Vaiven.exe` de [Versiones](https://github.com/pagrico/vaiven/releases/latest), guárdalo donde quieras y ábrelo.
+Para Windows 10 y 11, menos de 1 MB. Descárgalo de [Versiones](https://github.com/pagrico/vaiven/releases/latest):
+
+- **`Vaiven-Instalador.exe`** lo instala para tu usuario, sin permisos de administrador, con accesos directos. Se desinstala desde Windows, como cualquier programa.
+- **`Vaiven.exe`** es el mismo programa sin instalar: guárdalo donde quieras y ábrelo.
 
 ## Qué hace
 
@@ -42,4 +45,4 @@ No hay que instalar nada, usa el compilador que Windows ya trae (C# 5):
 .\publicar.ps1 2.0.1
 ```
 
-Escribe antes las novedades en [NOVEDADES.md](NOVEDADES.md), bajo el número de la versión. El script cambia el número de versión, compila, comprueba, guarda los cambios y los sube. GitHub crea la versión con el `.exe` en un par de minutos.
+Escribe antes las novedades en [NOVEDADES.md](NOVEDADES.md), bajo el número de la versión. El script cambia el número de versión, compila, comprueba, guarda los cambios y los sube. GitHub crea la versión con el instalador y el `.exe` en un par de minutos. Los dos son el mismo archivo con distinto nombre, y el botón **Actualizar** usa `Vaiven.exe`: no cambies esos nombres.

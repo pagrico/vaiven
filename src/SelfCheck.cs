@@ -24,6 +24,7 @@ namespace Vaiven
                 Limits();
                 Saving(folder);
                 Updates();
+                Installing();
                 return 0;
             }
             catch (Exception e) { Console.Error.WriteLine(e); return 1; }
@@ -150,6 +151,14 @@ namespace Vaiven
             That(r.Version > new Version(2, 9, 3) && r.Exe.Size == 1234 && r.Exe.Digest == "sha256:ab" && r.Date != null, "leer la versión de GitHub");
             That(r.Notes == "Novedades\n•  Perfiles", "novedades sin marcas");
             That(Updater.Parse("https://github.com/pagrico/vaiven/releases") == null, "dirección sin versión");
+        }
+
+        static void Installing()
+        {
+            That(Installer.IsSetup(@"C:\x\Vaiven-Instalador (1).exe") && !Installer.IsSetup(@"C:\Vaiven-Instalador\Vaiven.exe"), "reconocer el instalador");
+            That(Installer.ExeOf("\"D:\\Mis cosas\\Vaiven.exe\" --inicio") == @"D:\Mis cosas\Vaiven.exe" && Installer.ExeOf(null) == null && Installer.ExeOf("x") == null, "leer el programa de inicio");
+            That(Installer.FolderFor(@"D:\") == @"D:\Vaiven" && Installer.FolderFor(@" D:\vaiven\ ") == @"D:\vaiven" && Installer.FolderFor(@"D:\Apps") == @"D:\Apps\Vaiven", "carpeta propia");
+            foreach (var bad in new[] { "", "Apps", "D:", @"\Apps", "D:\\a|b" }) That(Installer.FolderFor(bad) == null, "rechazar la carpeta " + bad);
         }
     }
 }

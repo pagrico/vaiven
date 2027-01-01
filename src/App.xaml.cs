@@ -21,6 +21,9 @@ namespace Vaiven
             var args = e.Args;
             if (args.Contains("--comprobar")) { Shutdown(SelfCheck.Run()); return; }
 
+            bool removing = args.Contains("--desinstalar");
+            if (removing || Installer.Requested) { new InstallWindow(removing).Show(); return; }
+
             // --datos <carpeta>: una copia independiente, con sus propios ajustes.
             string id = "";
             int at = Array.IndexOf(args, "--datos");

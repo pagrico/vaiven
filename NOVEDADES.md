@@ -2,6 +2,10 @@
 
 Lo que se escriba aquí bajo el número de una versión aparece en GitHub y en Ajustes, dentro de la aplicación, al publicarla.
 
+## 2.0.1
+
+- Instalador: elige la carpeta y los accesos directos del escritorio y del menú Inicio, y desinstala Vaivén desde Windows cuando quieras.
+
 ## 2.0.0
 
 - Diseño nuevo con menú lateral: Inicio, Ubicación, Movimiento, Programación, Comportamiento, Apariencia, Avanzado y Ajustes.

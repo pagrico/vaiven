@@ -27,6 +27,26 @@ namespace Vaiven
         [StructLayout(LayoutKind.Sequential)] struct POWER { public byte Line, Battery, Percent, Saver; public int Life, Full; }
         delegate bool EnumProc(IntPtr h, IntPtr l);
 
+        // Solo se usan SetWorkingDirectory y SetPath; el resto ocupa su sitio en la interfaz de Windows.
+        [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IShellLink
+        {
+            void GetPath(); void GetIDList(); void SetIDList(); void GetDescription(); void SetDescription(); void GetWorkingDirectory();
+            void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string folder);
+            void GetArguments(); void SetArguments(); void GetHotkey(); void SetHotkey(); void GetShowCmd(); void SetShowCmd(); void GetIconLocation(); void SetIconLocation(); void SetRelativePath(); void Resolve();
+            void SetPath([MarshalAs(UnmanagedType.LPWStr)] string file);
+        }
+        [ComImport, Guid("00021401-0000-0000-C000-000000000046")] class ShellLink { }
+
+        /// <summary>Crea un acceso directo (.lnk), o lo cambia si ya existe.</summary>
+        public static void Shortcut(string path, string target)
+        {
+            var link = (IShellLink)new ShellLink();
+            link.SetPath(target);
+            link.SetWorkingDirectory(Path.GetDirectoryName(target));
+            ((System.Runtime.InteropServices.ComTypes.IPersistFile)link).Save(path, true);
+        }
+
         [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint n, INPUT[] inputs, int size);
         [DllImport("user32.dll")] static extern bool GetCursorPos(out Point p);
         [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
